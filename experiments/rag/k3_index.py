@@ -3,7 +3,8 @@ runner của Hùng (eval_rag_product.py).
 
 Chỉ mục (kho) và mã cấu hình dùng chung kho (đổi cấu hình truy hồi không cần nạp lại):
   r0    fixed-1000                                    -> R0
-  plain structure-500 (overlap 0, min_size 200)       -> R1 (vector), R2 (vector + BM25)
+  plain structure-500 (overlap 0, min_size 200)       -> R1 (vector), R2 (vector + BM25),
+                                                          R2h (vector + BM25 trên tiêu đề + nội dung; chẩn đoán dev)
   meta  như plain + metadata_prefix                   -> R3 (vector), R4 (vector + BM25 trên tiền tố)
 
 Chế độ:
@@ -38,7 +39,7 @@ PRICE_PER_TOKEN = 0.02 / 1_000_000          # text-embedding-3-small
 STRUCTURE = {"chunk_size": 500, "overlap": 0, "min_size": 200}
 INDEXES = {
     "r0": {"method": "fixed", "params": {"chunk_size": 1000, "overlap": 0}, "codes": ("R0",)},
-    "plain": {"method": "structure", "params": dict(STRUCTURE), "codes": ("R1", "R2")},
+    "plain": {"method": "structure", "params": dict(STRUCTURE), "codes": ("R1", "R2", "R2h")},
     "meta": {"method": "structure", "params": {**STRUCTURE, "metadata_prefix": True}, "codes": ("R3", "R4")},
 }
 CONTEXT_CHARS, THRESHOLD = 5000, 0.67
@@ -74,11 +75,15 @@ def rag_config(index: str, bm25: bool = False, bm25_metadata: bool = False) -> d
 
 def code_configs() -> dict:
     """rag_config của manifest. R3/R4 có metadata_prefix trong chunking.params nên check_knowledge_base của runner
-    từ chối chạy R3/R4 trên kho không có tiền tố (runner so params của cấu hình với chunking_used)."""
+    từ chối chạy R3/R4 trên kho không có tiền tố (runner so params của cấu hình với chunking_used).
+    R2h (tasks.md mục 3, "nhánh R2 chỉ thêm tiêu đề vào BM25"): kho plain, tiêu đề vào BM25 mà không vào embedding.
+    Kho nào cũng lưu context_prefix (K2b), nên không phải nạp thêm. Chỉ để chẩn đoán trên dev (k3_retrieval_dev.py);
+    runner H3 không chạy mã này."""
     return {
         "R0": rag_config("r0"),
         "R1": rag_config("plain"),
         "R2": rag_config("plain", bm25=True),
+        "R2h": rag_config("plain", bm25=True, bm25_metadata=True),
         "R3": rag_config("meta"),
         "R4": rag_config("meta", bm25=True, bm25_metadata=True),
     }

@@ -18,6 +18,10 @@ class ConfigTest(unittest.TestCase):
         self.assertNotIn("metadata_prefix", c["R1"]["chunking"]["params"])
         self.assertEqual(step(c["R1"], "retrieve")["params"], {"context_chars": 5000})
         self.assertEqual(step(c["R2"], "retrieve")["params"], {"context_chars": 5000, "bm25": True})
+        # R2h: cùng kho plain với R1/R2, tiêu đề chỉ vào BM25
+        self.assertEqual(c["R2h"]["chunking"], c["R1"]["chunking"])
+        self.assertEqual(step(c["R2h"], "retrieve")["params"],
+                         {"context_chars": 5000, "bm25": True, "bm25_metadata": True})
         self.assertEqual(step(c["R4"], "retrieve")["params"],
                          {"context_chars": 5000, "bm25": True, "bm25_metadata": True})
         # Cùng pipeline và chunking với cấu hình mặc định của runner.
@@ -30,12 +34,12 @@ class ConfigTest(unittest.TestCase):
     def test_manifest_points_codes_to_the_agent_of_their_index(self):
         m = k.manifest("http://x/api", {("qasper", "plain"): "A", ("qasper", "meta"): "B", ("mlqa", "plain"): "C"},
                        {"qasper": {"1.txt": "1"}, "mlqa": {"Adele.txt": "Adele"}}, ["plain", "meta"], "dev")
-        self.assertEqual(m["datasets"]["qasper"]["agents"], {"R1": "A", "R2": "A", "R3": "B", "R4": "B"})
+        self.assertEqual(m["datasets"]["qasper"]["agents"], {"R1": "A", "R2": "A", "R2h": "A", "R3": "B", "R4": "B"})
         self.assertEqual(m["datasets"]["qasper"]["question_mode"], "title+question")
-        self.assertEqual(m["datasets"]["mlqa"]["agents"], {"R1": "C", "R2": "C"})
+        self.assertEqual(m["datasets"]["mlqa"]["agents"], {"R1": "C", "R2": "C", "R2h": "C"})
         self.assertNotIn("question_mode", m["datasets"]["mlqa"])
         self.assertEqual(m["datasets"]["mlqa"]["data"], ["data/prepared-k1/mlqa/dev"])
-        self.assertEqual(sorted(m["rag_config"]), ["R1", "R2", "R3", "R4"])
+        self.assertEqual(sorted(m["rag_config"]), ["R1", "R2", "R2h", "R3", "R4"])
 
     def test_runner_refuses_r3_on_a_plain_index(self):
         docs = {"1": "text"}

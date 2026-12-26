@@ -411,3 +411,155 @@ Evidence Recall@5000c (BM25 offline, dev 32 câu, so với structure-500 không 
 - Đây **không phải số của sản phẩm**: sản phẩm xếp hạng bằng vector (R0, R1, R3) hoặc vector + BM25 (R2, R4). Dùng để chọn cấu hình nạp thử cho luật, không đưa vào bảng kết quả.
 - Hai câu mọi cấu hình đều trượt: LDD-047 (tình huống, 3 căn cứ ở Điều 43 và 45, chỉ tìm được 1/3) và LDD-083 (5 căn cứ, 18.993 ký tự, vượt ngân sách).
 - Gợi ý cho K4: nạp R0 (fixed-1000), R1 (structure-500) và thêm structure-1000 làm ứng viên cấu hình luật. structure-1000 chỉ có 332 đoạn, khoảng 116 nghìn token, dưới 0,003 USD. Chốt bằng vector trên dev sau khi Hùng duyệt.
+
+## 27/12 - Nhánh R2h và công cụ đo truy hồi dev (K3, chưa chạy thật)
+
+**Chi phí API: 0 USD.**
+
+| Việc | Kết quả | File | Hùng cần làm |
+|---|---|---|---|
+| Nhánh R2 thêm tiêu đề chỉ vào BM25 (tasks.md mục 3) | Mã **R2h** = kho `plain` (cùng kho R1/R2) + `bm25` + `bm25_metadata`. Tiêu đề chỉ vào phía BM25, embedding giữ nguyên nên **không phải nạp lại**: `context_prefix` đã lưu cho mọi đoạn, backend chỉ đòi `bm25=true` khi bật `bm25_metadata`. Chỉ dùng chẩn đoán trên dev, không vào bảng cuối | [k3_index.py](../../../experiments/rag/k3_index.py), [test_k3_index.py](../../../experiments/rag/test_k3_index.py) | Runner không chạy R2h (`--configs` chỉ nhận R0-R5); không cần đổi |
+| Đo truy hồi dev không chat | [k3_retrieval_dev.py](../../../experiments/rag/k3_retrieval_dev.py) chỉ gọi retrieval-test (embedding câu hỏi, không LLM), dùng lại hàm của runner H3 (`check_knowledge_base`, `retrieve_both`, `locate`, `process`) và **cùng cache** `cache/product-eval.sqlite`, nên H3 dùng lại các lượt này | | Xem 2 chỗ khác runner bên dưới |
+
+Khác runner (có chủ đích, đều là 2 lỗi đã ghi ở review 26/12):
+- Giới hạn câu hỏi 2.000 ký tự như backend. Runner còn 500, làm rơi 8 câu ConditionalQA dev. Công cụ đặt lại giới hạn cũ khi xong.
+- Định vị đoạn của R3/R4 bỏ `metadata_prefix` trước khi cắt lại (đoạn lưu `chunk_text` gốc). Runner hiện ném ValueError ở chỗ này.
+
+An toàn chi phí:
+- `--mode real` bắt buộc `--confirm-cost`, `--max-calls`, `--max-usd`, và manifest phải trỏ vào thư mục `dev`.
+- Bộ đếm dừng **trước** lượt sẽ vượt trần; lượt lấy từ cache không tính.
+- Cấu hình agent luôn được trả lại (kể cả khi dừng giữa chừng).
+- Kiểm lại dấu vân tay kho sau mỗi (bộ, mã); kho đổi thì dừng.
+
+`--mode count` (không mạng), R0-R4 + R2h trên toàn bộ dev:
+
+| Bộ | Câu | Lượt retrieval-test tối đa (6 mã) |
+|---|---:|---:|
+| Qasper | 479 | 5.748 |
+| ConditionalQA | 285 | 3.420 |
+| MLQA | 450 | 5.400 |
+| **Tổng** | 1.214 | **14.568**, 467.148 token, **tối đa 0,0093 USD** |
+
+Trần tính 2 lượt mỗi câu mỗi mã (lượt sau gate + lượt thuần khi gate chặn hết); thực tế gần 1 lượt. 0 câu dài quá 2.000 ký tự. Số này thay cho ước lượng "6.070 lượt" ngày 26/12 (khi đó chưa tính R0 và trường hợp gate chặn).
+
+Kiểm thử:
+- [test_k3_retrieval_dev.py](../../../experiments/rag/test_k3_retrieval_dev.py) 8 test, backend giả:
+  - bộ đếm dừng trước trần lượt và trần USD;
+  - count đúng trần 2 lượt/câu/mã, bỏ mã chưa có kho;
+  - chạy đủ 6 mã kể cả R3/R4 không lỗi, câu > 500 ký tự vẫn đo, định vị được mọi đoạn, đủ 6 so sánh;
+  - chạy lại chỉ đọc cache (0 lượt gửi);
+  - dừng ở trần vẫn trả cấu hình cũ;
+  - `real` thiếu cờ duyệt hoặc manifest không phải dev thì từ chối.
+- Chạy thử `--mode mock` trên 4 câu MLQA dev thật: 6 mã, 0 lỗi.
+- experiments: 7 file test **110 test, 0 lỗi**.
+
+## 27/12 - Đăng ký trước: K3 (truy hồi dev) và K4 (case study luật)
+
+Ghi **trước khi chạy thật bất kỳ lượt nào**, theo tasks.md mục 2. Chưa nhìn số truy hồi của sản phẩm trên các tập này. Số BM25 offline của K4 (mục trên) đã xem và chỉ dùng để chọn ứng viên. **Đề xuất, chờ Hùng đồng ý.** Sửa sau khi đã chạy thì ghi rõ là sửa sau.
+
+### K3 - truy hồi R0-R4 và R2h trên dev
+
+**Tập câu.** Toàn bộ dev của K1. Qasper hỏi dạng tên bài + câu hỏi, như bảng cuối.
+
+| Bộ | Câu | Có đáp án | Không có | Tài liệu | SHA-256 `questions.jsonl` / `docs.jsonl` |
+|---|---:|---:|---:|---:|---|
+| Qasper | 479 | 400 | 79 | 375 | `517b8273858c…` / `f84c4eb654c3…` |
+| ConditionalQA | 285 | 271 | 14 | 219 | `6f59609dbe9b…` / `3cbd06bc4c5d…` |
+| MLQA | 450 | 400 | 50 | 243 | `99ac5169a72b…` / `eab1db822bd4…` |
+
+**Cấu hình.** R0-R4 theo tasks.md mục 3 và R2h, lấy từ `k3_index.code_configs()`.
+- Ngân sách 5.000 ký tự, tối đa 20 đoạn, `gate_only=true`, ngưỡng cosine 0,67.
+- Không rewrite, không gọi LLM.
+- Phía backend:
+  - BM25 Okapi (k1 = 1,2, b = 0,75);
+  - mỗi nhánh lấy 50 ứng viên (`RagPipeline.BM25_DEPTH`);
+  - RRF k = 60 (`RrfFusion.K`).
+- Ba thông số này trùng `eval_retrieval_combo.py`.
+
+**Chỉ số.** Mỗi câu × cấu hình, tính hai lần: truy hồi thuần (trước gate) và sau gate.
+- **Chỉ số chính:** Context Recall theo `budget_recall` trước gate, trên câu có đáp án.
+- Chỉ số phụ:
+  - Context Precision;
+  - tỷ lệ có đoạn đúng tài liệu;
+  - số đoạn và số ký tự;
+  - số câu thiếu bằng chứng (recall = 0);
+  - số câu bị gate loại hết, tách câu có đáp án và câu không có;
+  - số đoạn không định vị được.
+
+**So sánh.** Trong từng bộ, chỉ mô tả, không hiệu chỉnh Holm. Kiểm định chính thuộc bảng test của H3.
+- Các cặp: R2-R1, R2h-R1, R3-R1, R4-R2, R4-R2h, R1-R0.
+- Cách tính: bootstrap ghép cặp theo câu, 10.000 lần, seed 42, báo chênh và KTC 95%.
+
+**Dùng kết quả thế nào** (khóa trước):
+1. **Điểm xuất phát của R5** mỗi bộ (tasks.md: "bắt đầu từ cấu hình có Context Recall tốt nhất"):
+   - lấy mã có Context Recall trước gate cao nhất trong R0-R4;
+   - nếu KTC 95% của chênh với R1 chứa 0, xuất phát từ R1 (mặc định, nạp rẻ hơn);
+   - R2h không được chọn vì không có trong runner. Nếu R2h tốt nhất, ghi lại để Hùng quyết có thêm vào runner không.
+2. **R2h dùng trả lời một câu hỏi:** tiêu đề có cần vào embedding không, hay chỉ cần vào BM25? Xem R4-R2h:
+   - KTC chứa 0: ghi "chưa thấy cần nạp lại kho có tiền tố" cho bộ đó;
+   - R4 hơn có ý nghĩa: ghi "tiêu đề trong embedding có ích".
+3. **Báo lỗi riêng.** Câu bị gate loại hết mà có đáp án được ghi là lỗi do lọc, không phải lỗi truy hồi. Dùng cho hướng dẫn chọn cấu hình.
+
+**Xử lý lỗi.**
+- Kho sai danh sách tệp, chưa ready, cắt khác cấu hình, hoặc đổi giữa lúc đo: dừng. Bỏ kết quả của (bộ, mã) đó, không sửa tay.
+- Lỗi API ở một câu: ghi `error`, không tính recall 0, báo số câu lỗi. Lỗi vượt 2% một ô thì chạy lại riêng phần lỗi (cache giữ phần đã có), ghi lịch sử.
+- Không retry tự động ngoài lượt runner đã có. Dừng vì trần thì chạy tiếp phần thiếu, không chạy lại từ đầu.
+- Đoạn không định vị được: báo số đếm. Vượt 1% đoạn của một ô thì dừng, tìm nguyên nhân trước khi dùng số.
+
+**Dự toán** (theo `count`, chờ Hùng duyệt):
+
+| Đợt | Lượt | USD ước tính | Trần đặt khi chạy |
+|---|---:|---:|---|
+| Nạp `plain` + `meta` (R1-R4, R2h) | 1.674 tệp | 0,14 | `--max-usd 0.16` |
+| Nạp thêm `r0` (R0) | 837 tệp | 0,06 | `--max-usd 0.07` |
+| Đo truy hồi dev, 6 mã | ≤ 14.568 | ≤ 0,0093 | `--max-calls 15000 --max-usd 0.02` |
+
+Thứ tự:
+1. MLQA trước, `--max-q 5` để đối chiếu với script offline trên cùng kho (H3).
+2. Chạy đủ ba bộ.
+3. Ghi chi phí thực từ log nhà cung cấp.
+
+### K4 - case study Luật Đất đai
+
+**Tập câu.** Một tài liệu: Luật 47/2026/QH16, 233.407 ký tự, docs SHA `3a38d95094c2…`.
+- **Dev (chọn cấu hình):** 32 câu, đều có đáp án, questions SHA `8bcaf522c870…`. Không có câu âm nên **không chỉnh ngưỡng gate trên dev**; giữ 0,67 như R0-R4.
+- **Test (chạy một lần):** 50 câu = 43 có đáp án + 7 câu âm, questions SHA `38caa04019b9…`. Nếu Hùng sửa đáp án khi kiểm chéo, ghi SHA mới **trước** khi chạy test.
+
+**Ứng viên** (nạp cùng đợt, dưới 0,01 USD):
+- R0 = fixed-1000;
+- R1 = structure-500;
+- R3 = structure-500 + tiền tố;
+- S1000 = structure-1000.
+
+S1000 thêm vì BM25 offline cho hướng tốt nhất (+0,042, KTC chứa 0).
+
+**Chọn cấu hình luật** (khóa trước):
+1. Đo truy hồi thuần bằng vector (như sản phẩm) trên 32 câu dev cho R1, R3, S1000.
+2. Chọn mã có Context Recall trước gate cao nhất.
+3. Chênh dưới 0,02 thì ưu tiên theo thứ tự R1, S1000, R3 (mặc định trước, rồi ít token nạp hơn).
+4. Không đổi gì khác (prompt, gate, ngân sách) theo dev.
+5. Với 32 câu, gần như chắc không có chênh lệch có ý nghĩa: báo đúng như vậy, không gọi là "tốt hơn".
+
+**Test.**
+- Ba cấu hình chạy qua sản phẩm: R0, R1 và cấu hình đã chọn. Nếu chọn R1 thì cấu hình thứ ba là R3, để test vẫn tách được tác động của tiêu đề (tasks.md mục 4).
+- Chạy một lần. Lỗi hạ tầng thì chỉ chạy phần thiếu.
+
+**Chỉ số test.** Context Recall, Context Precision, Answer Correctness, Faithfulness, **Citation Accuracy**, Negative Rejection (7 câu), số lần từ chối nhầm, p95, USD/câu.
+- Citation Accuracy theo đúng định nghĩa tasks.md mục 4: đúng **và đủ** điều/khoản hỗ trợ kết luận, chia cho 43.
+- Người kiểm đối chiếu văn bản gốc. Ghi rõ người kiểm là ai; nhãn do AI đọc thì ghi là AI.
+- R1 với cấu hình chọn (hoặc R3): chỉ mô tả, bootstrap ghép cặp, không Holm (một so sánh, n = 43).
+
+**Ví dụ phân tích.** 3-5 câu, chọn **sau** khi chạy test nhưng theo luật định trước:
+- ít nhất 1 câu cả ba cấu hình đều đúng;
+- 1 câu cấu hình chọn đúng mà R1 sai, nếu có;
+- 1 câu thất bại;
+- 1 câu âm.
+
+Mỗi ví dụ ghi lỗi nằm ở dữ liệu, truy hồi, lọc hay sinh. LDD-083 (dev) không dùng vì vượt ngân sách theo thiết kế.
+
+**Dự toán:**
+- nạp 4 cấu hình: dưới 0,01 USD;
+- truy hồi dev: 3 mã × 32 câu ≈ 100 lượt embedding, dưới 0,001 USD;
+- chat test: 3 × 50 = 150 lượt gpt-4o-mini, khoảng 0,15-0,20 USD (gồm gợi ý khi từ chối).
+
+Chat cần tài khoản buyer, agent đã duyệt, đã mua và có credit (chưa dựng). Công cụ nạp kho luật chưa có: `k3_index.py` mới nhận ba bộ K1, sẽ mở rộng sau khi Hùng đồng ý phần đăng ký này.
