@@ -286,7 +286,7 @@ Ghi chú:
 
 ### Nguồn (ngoài repo, script ghim SHA-256 và dừng nếu khác)
 
-- Văn bản: **Luật Đất đai số 47/2026/QH16**, bản .docx `luat-47-2026-qh16_0612091542.docx`, tải ngày 19/12/2026. SHA-256 `008eec73a82596cc8ab95996ba4d02d3b4712ec59ea15dcf2ff907b564956bf7`. Phạm vi: toàn văn 13 chương, 112 điều, 233.423 ký tự sau khi bỏ dòng gạch "____".
+- Văn bản: **Luật Đất đai số 47/2026/QH16**, bản .docx `luat-47-2026-qh16_0612091542.docx`, tải ngày 19/12/2026. SHA-256 `008eec73a82596cc8ab95996ba4d02d3b4712ec59ea15dcf2ff907b564956bf7`. Phạm vi: toàn văn 13 chương, 112 điều, 233.407 ký tự sau khi bỏ dòng gạch "____" và chuẩn hóa như ai-service (sửa 27/12, xem mục K4 ngày 27/12).
 - Câu hỏi: `golden_dataset_luat_dat_dai_2026.jsonl`, 120 câu nhóm soạn với trợ giúp AI ngày 08/12/2026, **chưa kiểm tay**. SHA-256 `fcc0b8e49ad13ccfe1c964249d7ebd29a0107a191576af86808717d4a2312468`.
 - Chạy lại: `python prepare_k4.py --law <docx> --golden <jsonl>`. Đầu ra `experiments/rag/data/prepared-k4/luat-dat-dai/` (gitignore).
 
@@ -319,7 +319,7 @@ Chia tập (seed 42, phân tầng theo nhóm câu):
 
 - Trong 43 câu test có đáp án, 7 câu dẫn từ hai căn cứ trở lên.
 - Câu dài nhất 256 ký tự, dưới giới hạn 500 của runner.
-- SHA-256 đầu ra: `test/questions.jsonl` `8f06c153...49ecf`, `dev/questions.jsonl` `b1a4a036...7a264b`, `test/docs.jsonl` `5e66c46c...224db0`.
+- SHA-256 đầu ra: `test/questions.jsonl` `38caa040...26d0`, `dev/questions.jsonl` `8bcaf522...a3`, `test/docs.jsonl` `3a38d950...dfac` (bản 27/12).
 
 ### Ước lượng chi phí nạp (offline, tiktoken `cl100k_base`)
 
@@ -342,7 +342,7 @@ Chia tập (seed 42, phân tầng theo nhóm câu):
 ### Phát hiện quan trọng
 
 - **Bộ câu hỏi do AI soạn, chưa ai kiểm tay.** Đọc thử: 21 câu có đáp án trùng dưới 60% từ với đoạn bằng chứng. Đọc LDD-006, LDD-008, LDD-031: là diễn đạt lại, căn cứ đúng. Các câu còn lại chưa đọc. Mỗi câu có `manual_check: "pending"`.
-- LDD-083 dẫn Điều 110-112, bằng chứng dài 11.312 ký tự, vượt ngân sách ngữ cảnh 5.000 ký tự. Context Recall của câu này không thể đạt 100%; nên ghi riêng hoặc thay câu.
+- LDD-083 (tập dev) dẫn khoản 2, 4 Điều 109 và Điều 110-112: 5 đoạn bằng chứng, tổng 18.993 ký tự (đoạn dài nhất 11.312), vượt ngân sách 5.000 ký tự. Context Recall của câu này không thể đạt 100%. Câu ở dev nên không ảnh hưởng bảng test.
 - Bản cũ chỉ nối một dòng tên chương, nên 7/13 chương bị cắt tên (Chương II, V, VI, VIII, X, XI, XII). Đã sửa trước khi nạp.
 
 ### Cần bàn cùng nhau
@@ -385,3 +385,29 @@ Ghi chú:
 
 1. **Ba câu C:** đề xuất thay bằng câu kế tiếp trong nhóm 107 câu đã qua sàng lọc chưa dùng (cùng seed), rồi kiểm lại ba câu thay. Hoặc giữ nguyên 50 câu và báo Negative Rejection trên 47 câu A+B. Cần chốt trước khi khóa tập test; tôi chưa đổi `prepare_k1.py`.
 2. **19 câu B (38%)** mơ hồ do cách tạo câu âm (câu MLQA gốc viết theo một đoạn cụ thể). Negative Rejection của MLQA vì vậy chủ yếu đo "từ chối câu mơ hồ hoặc nói về thực thể không có trong kho". Khi trình bày nên tách số A và B.
+
+## 27/12 - K4: sửa lệch offset và đo trước bằng BM25 offline trên dev
+
+**Chi phí API: 0 USD.**
+
+| Việc | Kết quả | File | Hùng cần làm |
+|---|---|---|---|
+| Lệch offset giữa kho và bằng chứng | **Lỗi có thật, đã sửa.** `normalize()` của ai-service bỏ khoảng trắng cuối dòng, nên văn bản luật nạp vào sản phẩm ngắn hơn bản `prepare_k4` dùng tính bằng chứng 16 ký tự (dòng tên chương có ngắt dòng trong docx). Offset từ chương II trở đi lệch, runner có thể không định vị được đoạn. Nay `prepare_k4` chuẩn hóa văn bản bằng chính hàm của ai-service trước khi tính bằng chứng. Ba bộ K1 đã kiểm: 0 tài liệu bị đổi | [prepare_k4.py](../../../experiments/rag/prepare_k4.py), test mới trong [test_prepare_k4.py](../../../experiments/rag/test_prepare_k4.py) | Không cần, dữ liệu sinh lại; tập câu giữ nguyên 50/32 |
+| Đo trước cỡ đoạn và tiền tố cho luật | BM25 offline trên 32 câu dev có đáp án, cùng quy ước với `eval_chunking_size`/`eval_retrieval_combo` (5.000 ký tự, tối đa 20 đoạn, bằng chứng phủ ≥ 50%) | [k4_bm25_offline.py](../../../experiments/rag/k4_bm25_offline.py), [kết quả](../../../experiments/rag/results/k4-bm25-offline-dev-20261227/) | - |
+
+Evidence Recall@5000c (BM25 offline, dev 32 câu, so với structure-500 không tiền tố, KTC 95% bootstrap ghép cặp):
+
+| Cấu hình | Đoạn | Recall | Đủ bằng chứng | Chênh [KTC 95%] | Tra cứu điều | Tình huống | Hiệu lực, chuyển tiếp |
+|---|---:|---:|---:|---|---:|---:|---:|
+| fixed-1000 (R0) | 234 | 0,791 | 20/32 | -0,016 [-0,099; +0,078] | 0,818 | 0,761 | 0,817 |
+| structure-300 | 1.256 | 0,763 | 19/32 | -0,044 [-0,109; +0,016] | 0,773 | 0,700 | 0,900 |
+| structure-300 + tiền tố | 1.256 | 0,783 | 21/32 | -0,023 [-0,091; +0,044] | 0,909 | 0,678 | 0,817 |
+| **structure-500 (R1)** | 696 | 0,807 | 21/32 | - | 0,909 | 0,694 | 0,900 |
+| structure-500 + tiền tố (R3/R4) | 696 | 0,825 | 22/32 | +0,018 [-0,029; +0,073] | 0,955 | 0,700 | 0,900 |
+| structure-1000 | 332 | 0,848 | 24/32 | +0,042 [-0,013; +0,102] | 1,000 | 0,717 | 0,900 |
+| structure-1000 + tiền tố | 332 | 0,833 | 23/32 | +0,026 [-0,039; +0,094] | 1,000 | 0,717 | 0,817 |
+
+- **Không cấu hình nào khác structure-500 có ý nghĩa** (mọi KTC chứa 0, mẫu 32 câu). Chỉ là hướng: đoạn lớn hơn giúp câu tra cứu điều; tiền tố giúp câu tra cứu ở đoạn nhỏ (0,773 lên 0,909 ở structure-300), gần như không đổi ở câu tình huống.
+- Đây **không phải số của sản phẩm**: sản phẩm xếp hạng bằng vector (R0, R1, R3) hoặc vector + BM25 (R2, R4). Dùng để chọn cấu hình nạp thử cho luật, không đưa vào bảng kết quả.
+- Hai câu mọi cấu hình đều trượt: LDD-047 (tình huống, 3 căn cứ ở Điều 43 và 45, chỉ tìm được 1/3) và LDD-083 (5 căn cứ, 18.993 ký tự, vượt ngân sách).
+- Gợi ý cho K4: nạp R0 (fixed-1000), R1 (structure-500) và thêm structure-1000 làm ứng viên cấu hình luật. structure-1000 chỉ có 332 đoạn, khoảng 116 nghìn token, dưới 0,003 USD. Chốt bằng vector trên dev sau khi Hùng duyệt.
