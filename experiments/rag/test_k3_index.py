@@ -1,5 +1,6 @@
 """K3: kiểm k3_index.py không mạng (backend giả). Chạy: python -m unittest test_k3_index"""
 import unittest
+from unittest import mock
 
 import eval_rag_product as runner
 import k3_index as k
@@ -55,6 +56,66 @@ class ConfigTest(unittest.TestCase):
         runner.check_knowledge_base(kb(k.INDEXES["plain"]["params"]), spec, docs, c["R2"])
         with self.assertRaises(runner.Stop):
             runner.check_knowledge_base(kb(k.INDEXES["plain"]["params"]), spec, docs, c["R3"])
+
+
+class LawTest(unittest.TestCase):
+    """K4: kho luật, ứng viên S1000 và R5 = cấu hình chọn trên dev (đăng ký trước 27/12)."""
+
+    def test_s1000_is_structure_1000_like_the_offline_pre_measure(self):
+        c = k.code_configs()["S1000"]
+        self.assertEqual(c["chunking"], {"method": "structure",
+                                         "params": {"chunk_size": 1000, "overlap": 0, "min_size": 200}})
+        self.assertEqual(step(c, "retrieve")["params"], {"context_chars": 5000})
+        self.assertEqual(step(c, "filter_relevance")["params"], step(k.code_configs()["R1"], "filter_relevance")["params"])
+        self.assertEqual(k.index_of("S1000"), "s1000")
+        self.assertNotIn("s1000", k.EVAL_INDEXES["mlqa"])
+
+    def test_runner_does_not_mix_the_500_and_1000_indexes(self):
+        docs, spec = {"1": "text"}, {"files": {"1.txt": "1"}}
+
+        def kb(index):
+            return [{"file_name": "1.txt", "status": "ready", "created_at": "t",
+                     "chunking_used": {"kb_type": "vector", "requested_method": "structure", "method": "structure",
+                                       "params": dict(k.INDEXES[index]["params"])}}]
+
+        c = k.code_configs()
+        runner.check_knowledge_base(kb("s1000"), spec, docs, c["S1000"])
+        with self.assertRaises(runner.Stop):
+            runner.check_knowledge_base(kb("s1000"), spec, docs, c["R1"])
+        with self.assertRaises(runner.Stop):
+            runner.check_knowledge_base(kb("plain"), spec, docs, c["S1000"])
+
+    def law_manifest(self, r5):
+        agents = {(k.LAW, i): i.upper() for i in k.EVAL_INDEXES[k.LAW]}
+        return k.manifest("http://x/api", agents, {k.LAW: {"luat.txt": "luat"}}, list(k.INDEXES), "test", r5)
+
+    def test_chosen_code_becomes_r5_for_the_runner(self):
+        m = self.law_manifest({k.LAW: "S1000"})
+        entry = m["datasets"][k.LAW]
+        self.assertEqual(entry["data"], ["data/prepared-k4/luat-dat-dai/test"])
+        self.assertEqual(entry["agents"]["R5"], "S1000")
+        self.assertEqual(entry["agents"]["R1"], "PLAIN")
+        self.assertEqual(m["r5_choice"], {k.LAW: "S1000"})
+        self.assertEqual(runner.rag_config_for(m, k.LAW, "R5"), k.code_configs()["S1000"])
+        self.assertEqual(runner.rag_config_for(m, k.LAW, "R0"), k.code_configs()["R0"])
+        self.assertIsNone(runner.rag_config_for(m, "mlqa", "R5"))      # bộ khác chưa chọn R5
+        self.assertNotIn("R5", self.law_manifest({})["datasets"][k.LAW]["agents"])
+
+    def test_bad_r5_choice_stops_before_any_network_call(self):
+        for bad in ({k.LAW: "R9"}, {k.LAW: "R5"}, {"mlqa": "R1"}):
+            with self.assertRaises(k.Stop):
+                self.law_manifest(bad)
+        with mock.patch.object(k, "Backend") as backend, self.assertRaises(SystemExit):
+            k.main(["--mode", "real", "--confirm-cost", "--max-usd", "1", "--datasets", k.LAW,
+                    "--indexes", "plain", "--r5", f"{k.LAW}=S1000"])            # chưa nạp s1000 trong lần này
+        backend.assert_not_called()
+        with mock.patch.object(k, "Backend") as backend, self.assertRaises(SystemExit):
+            k.main(["--mode", "real", "--confirm-cost", "--max-usd", "1", "--r5", "S1000"])
+        backend.assert_not_called()
+
+    @unittest.skipUnless((k.data_dir(k.LAW) / "files.json").exists(), "chưa chạy prepare_k4.py")
+    def test_law_files_load_from_prepared_k4(self):
+        self.assertEqual(list(k.load_files(k.LAW).values()), ["luat-dat-dai-47-2026-qh16"])
 
 
 class FakeBackend:

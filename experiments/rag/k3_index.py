@@ -1,11 +1,16 @@
-"""K3: nạp kho K1 (Qasper, ConditionalQA, MLQA) vào backend THẬT, mỗi (bộ, chỉ mục) một agent, rồi ghi manifest cho
-runner của Hùng (eval_rag_product.py).
+"""K3/K4: nạp kho K1 (Qasper, ConditionalQA, MLQA) và kho luật K4 (luat-dat-dai) vào backend THẬT, mỗi (bộ, chỉ mục)
+một agent, rồi ghi manifest cho runner của Hùng (eval_rag_product.py) và k3_retrieval_dev.py.
 
 Chỉ mục (kho) và mã cấu hình dùng chung kho (đổi cấu hình truy hồi không cần nạp lại):
   r0    fixed-1000                                    -> R0
   plain structure-500 (overlap 0, min_size 200)       -> R1 (vector), R2 (vector + BM25),
                                                           R2h (vector + BM25 trên tiêu đề + nội dung; chẩn đoán dev)
   meta  như plain + metadata_prefix                   -> R3 (vector), R4 (vector + BM25 trên tiền tố)
+  s1000 structure-1000 (overlap 0, min_size 200)      -> S1000 (vector). Ứng viên cấu hình luật K4 (đăng ký trước
+                                                          27/12, log-khoa.md); runner không có mã này.
+
+R5 của runner = cấu hình chọn trên dev: --r5 <bộ>=<mã> ghi agent và rag_config của mã đó vào R5 của manifest
+(vd. K4: --split test --r5 luat-dat-dai=S1000). Chạy lại real trên kho đã ready không nạp gì, chỉ ghi manifest.
 
 Chế độ:
   count (mặc định)  KHÔNG mạng: đếm tệp, đoạn, token embedding và USD (tiktoken cl100k_base).
@@ -18,6 +23,7 @@ Hàng đợi nạp của backend nhỏ (2 luồng, 20 chỗ, đầy thì tệp f
 
   python k3_index.py                                   # đếm
   python k3_index.py --mode real --confirm-cost --max-usd 0.20 --out product-manifest.json
+  python k3_index.py --datasets luat-dat-dai --indexes r0 plain meta s1000          # đếm kho luật
 """
 from __future__ import annotations
 
@@ -32,16 +38,21 @@ import urllib.request
 import uuid
 
 HERE = pathlib.Path(__file__).resolve().parent
-DATA = HERE / "data" / "prepared-k1"
 AI_SERVICE = HERE.parents[1] / "ai-service"
-DATASETS = ("qasper", "conditionalqa", "mlqa")
+K1_DATASETS = ("qasper", "conditionalqa", "mlqa")
+LAW = "luat-dat-dai"
+DATASETS = K1_DATASETS + (LAW,)
+DATA_ROOT = {**{d: "prepared-k1" for d in K1_DATASETS}, LAW: "prepared-k4"}
 PRICE_PER_TOKEN = 0.02 / 1_000_000          # text-embedding-3-small
 STRUCTURE = {"chunk_size": 500, "overlap": 0, "min_size": 200}
 INDEXES = {
     "r0": {"method": "fixed", "params": {"chunk_size": 1000, "overlap": 0}, "codes": ("R0",)},
     "plain": {"method": "structure", "params": dict(STRUCTURE), "codes": ("R1", "R2", "R2h")},
     "meta": {"method": "structure", "params": {**STRUCTURE, "metadata_prefix": True}, "codes": ("R3", "R4")},
+    "s1000": {"method": "structure", "params": {**STRUCTURE, "chunk_size": 1000}, "codes": ("S1000",)},
 }
+# Chỉ mục đo trên dev theo bộ (đăng ký trước 27/12): K1 không có s1000.
+EVAL_INDEXES = {**{d: ("r0", "plain", "meta") for d in K1_DATASETS}, LAW: ("r0", "plain", "meta", "s1000")}
 CONTEXT_CHARS, THRESHOLD = 5000, 0.67
 QUESTION_MODE = {"qasper": "title+question"}
 
@@ -86,19 +97,28 @@ def code_configs() -> dict:
         "R2h": rag_config("plain", bm25=True, bm25_metadata=True),
         "R3": rag_config("meta"),
         "R4": rag_config("meta", bm25=True, bm25_metadata=True),
+        "S1000": rag_config("s1000"),
     }
+
+
+def index_of(code: str) -> str:
+    return next(i for i, spec in INDEXES.items() if code in spec["codes"])
+
+
+def data_dir(dataset: str) -> pathlib.Path:
+    return HERE / "data" / DATA_ROOT[dataset] / dataset
 
 
 def agent_title(dataset: str, index: str) -> str:
     return f"K3 eval {dataset} {index}"
 
 
-def manifest(api: str, agents: dict, files: dict, indexes: list[str], split: str) -> dict:
-    """agents: {(bộ, chỉ mục): uuid}; files: {bộ: {tên tệp: doc_id}}."""
+def manifest(api: str, agents: dict, files: dict, indexes: list[str], split: str, r5: dict | None = None) -> dict:
+    """agents: {(bộ, chỉ mục): uuid}; files: {bộ: {tên tệp: doc_id}}; r5: {bộ: mã chọn trên dev}."""
     out = {"api": api, "model": "gpt-4o-mini", "datasets": {}, "rag_config": {}}
     configs = code_configs()
     for dataset in sorted({d for d, _ in agents}):
-        entry = {"data": [f"data/prepared-k1/{dataset}/{split}"], "files": files[dataset], "agents": {}}
+        entry = {"data": [f"data/{DATA_ROOT[dataset]}/{dataset}/{split}"], "files": files[dataset], "agents": {}}
         if dataset in QUESTION_MODE:
             entry["question_mode"] = QUESTION_MODE[dataset]
         for index in indexes:
@@ -109,16 +129,26 @@ def manifest(api: str, agents: dict, files: dict, indexes: list[str], split: str
     for index in indexes:
         for code in INDEXES[index]["codes"]:
             out["rag_config"][code] = configs[code]
+    for dataset, code in (r5 or {}).items():
+        if code not in configs or code == "R5":
+            raise Stop(f"--r5 {dataset}={code}: mã không có")
+        agent = agents.get((dataset, index_of(code)))
+        if dataset not in out["datasets"] or agent is None:
+            raise Stop(f"--r5 {dataset}={code}: chưa có kho {index_of(code)} của {dataset} trong lần chạy này")
+        out["datasets"][dataset]["agents"]["R5"] = agent
+        out["rag_config"].setdefault("R5", {})[dataset] = configs[code]
+        out.setdefault("r5_choice", {})[dataset] = code
     return out
 
 
 # ---- đếm (không mạng) ----------------------------------------------------------------------------------------------
 
 def load_files(dataset: str) -> dict:
-    files = json.loads((DATA / dataset / "files.json").read_text(encoding="utf-8"))
-    missing = [f for f in files if not (DATA / dataset / "upload" / f).exists()]
+    files = json.loads((data_dir(dataset) / "files.json").read_text(encoding="utf-8"))
+    missing = [f for f in files if not (data_dir(dataset) / "upload" / f).exists()]
     if missing:
-        raise Stop(f"{dataset}: thiếu {len(missing)} tệp trong upload/ (chạy lại prepare_k1.py)")
+        script = "prepare_k4.py" if dataset == LAW else "prepare_k1.py"
+        raise Stop(f"{dataset}: thiếu {len(missing)} tệp trong upload/ (chạy lại {script})")
     return files
 
 
@@ -139,7 +169,7 @@ def count(datasets: list[str], indexes: list[str]) -> dict:
             prefix = spec["params"].get("metadata_prefix", False)
             chunks = tokens = 0
             for name in files:
-                text = (DATA / dataset / "upload" / name).read_text(encoding="utf-8")
+                text = (data_dir(dataset) / "upload" / name).read_text(encoding="utf-8")
                 title = document_title(name, normalize(text))
                 for c in chunk(text, spec["method"], params):
                     body = index_text(chunk_prefix(title, c.metadata.get("heading_path")), c.text) if prefix else c.text
@@ -228,7 +258,7 @@ def ensure_agent(backend: Backend, existing: dict, dataset: str, index: str) -> 
 
 def index_files(backend: Backend, agent_id: str, dataset: str, index: str, files: dict,
                 in_flight: int, retries: int, poll: float) -> None:
-    folder = DATA / dataset / "upload"
+    folder = data_dir(dataset) / "upload"
     want = INDEXES[index]
     attempts = {name: 0 for name in files}
     while True:
@@ -276,13 +306,13 @@ def run_real(args, datasets, indexes) -> dict:
             agents[(dataset, index)] = agent_id
             print(f"{dataset}/{index}: agent {agent_id}", flush=True)
             index_files(backend, agent_id, dataset, index, files[dataset], args.in_flight, args.retries, args.poll)
-    return manifest(args.api, agents, files, indexes, args.split)
+    return manifest(args.api, agents, files, indexes, args.split, args.r5)
 
 
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", choices=("count", "real"), default="count")
-    ap.add_argument("--datasets", nargs="+", choices=DATASETS, default=list(DATASETS))
+    ap.add_argument("--datasets", nargs="+", choices=DATASETS, default=list(K1_DATASETS))
     ap.add_argument("--indexes", nargs="+", choices=tuple(INDEXES), default=["plain", "meta"])
     ap.add_argument("--api", default="http://localhost:8081/api")
     ap.add_argument("--split", choices=("dev", "test"), default="dev", help="bộ câu hỏi ghi vào manifest")
@@ -291,11 +321,19 @@ def main(argv=None) -> None:
     ap.add_argument("--max-usd", type=float)
     ap.add_argument("--in-flight", type=int, default=4)
     ap.add_argument("--retries", type=int, default=2)
+    ap.add_argument("--r5", nargs="+", default=[], metavar="BỘ=MÃ",
+                    help="cấu hình chọn trên dev ghi vào R5 của manifest, vd. luat-dat-dai=S1000")
     ap.add_argument("--poll", type=float, default=3.0)
     args = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
     try:
+        if any("=" not in item for item in args.r5):
+            raise Stop("--r5 cần dạng <bộ>=<mã>, vd. luat-dat-dai=S1000")
+        args.r5 = dict(item.split("=", 1) for item in args.r5)
+        if args.mode == "real":       # kiểm --r5 trước khi gọi mạng
+            manifest("", {(d, i): "x" for d in args.datasets for i in args.indexes},
+                     {d: {} for d in args.datasets}, args.indexes, args.split, args.r5)
         if args.mode == "count":
             result = count(args.datasets, args.indexes)
             for r in result["rows"]:

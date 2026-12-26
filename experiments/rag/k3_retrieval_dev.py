@@ -1,4 +1,4 @@
-"""K3: đo truy hồi R0-R4 và R2h trên DEV qua backend thật, KHÔNG chat (chỉ gọi retrieval-test).
+"""K3/K4: đo truy hồi R0-R4, R2h (và S1000 cho luật) trên DEV qua backend thật, KHÔNG chat (chỉ gọi retrieval-test).
 
 Mỗi lần retrieval-test, backend embed câu hỏi một lần (text-embedding-3-small); không gọi LLM.
 Dùng lại hàm của runner H3 (eval_rag_product): kiểm kho (check_knowledge_base), truy hồi trước/sau cổng
@@ -10,6 +10,8 @@ Khác runner (ghi rõ vì là sửa có chủ đích):
   - Định vị đoạn của R3/R4 bỏ `metadata_prefix` trước khi cắt lại (chunk_text của kho có tiền tố giống kho plain);
     runner hiện ném ValueError ở chỗ này (review K6).
   - R2h: kho plain + bm25 + bm25_metadata (tiêu đề chỉ vào BM25). Chỉ để chẩn đoán dev, không vào bảng cuối.
+  - S1000: structure-1000, ứng viên cấu hình luật K4 (chỉ có kho ở luat-dat-dai). Mã chọn được ghi vào R5 bằng
+    k3_index.py --r5 trước khi chạy test.
 
 Chỉ số (mỗi câu, mỗi cấu hình): truy hồi thuần = `pre` (trước cổng; cổng gate_only không đổi danh sách khi còn đoạn),
 sau cổng = `post`. Context Recall theo budget_recall (bằng chứng được phủ >= 50%), Context Precision, số đoạn, số ký tự,
@@ -21,6 +23,7 @@ Chế độ:
   real   backend thật. Bắt buộc --confirm-cost, --max-calls, --max-usd (chỉ sau khi Hùng duyệt, D1).
 
   python k3_retrieval_dev.py --mode count
+  python k3_retrieval_dev.py --mode count --datasets luat-dat-dai
   python k3_retrieval_dev.py --mode real --manifest product-manifest.json --confirm-cost --max-calls 7000 --max-usd 0.02
 """
 from __future__ import annotations
@@ -38,9 +41,9 @@ import eval_rag_product as p
 import k3_index
 import rag_stats
 
-CODES = ("R0", "R1", "R2", "R2h", "R3", "R4")
+CODES = ("R0", "R1", "R2", "R2h", "R3", "R4", "S1000")
 # So sánh mô tả trên dev (không phải kiểm định chính; kiểm định chính là của bảng test, tasks.md mục 3).
-PAIRS = (("R2", "R1"), ("R2h", "R1"), ("R3", "R1"), ("R4", "R2"), ("R4", "R2h"), ("R1", "R0"))
+PAIRS = (("R2", "R1"), ("R2h", "R1"), ("R3", "R1"), ("R4", "R2"), ("R4", "R2h"), ("R1", "R0"), ("S1000", "R1"))
 BACKEND_MAX_QUESTION_CHARS = 2000            # RetrievalTestRequest.MAX_QUESTION_CHARS
 PRICE_PER_TOKEN = k3_index.PRICE_PER_TOKEN
 
@@ -214,7 +217,7 @@ def write_csv(path: pathlib.Path, rows: list[dict]) -> None:
 
 def default_manifest(datasets: list[str]) -> dict:
     """Manifest dựng từ k3_index với agent giả: đủ để đếm, không dùng để chạy thật."""
-    agents = {(d, i): f"chua-nap-{d}-{i}" for d in datasets for i in k3_index.INDEXES}
+    agents = {(d, i): f"chua-nap-{d}-{i}" for d in datasets for i in k3_index.EVAL_INDEXES[d]}
     files = {d: k3_index.load_files(d) for d in datasets}
     return k3_index.manifest(p.DEFAULT_API, agents, files, list(k3_index.INDEXES), "dev")
 
@@ -235,7 +238,7 @@ def main(argv=None) -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
 
-    datasets = args.datasets or list(k3_index.DATASETS)
+    datasets = args.datasets or list(k3_index.K1_DATASETS)
     if args.manifest:
         manifest = json.loads(pathlib.Path(args.manifest).read_text(encoding="utf-8"))
         datasets = [d for d in datasets if d in manifest["datasets"]]

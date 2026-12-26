@@ -525,7 +525,7 @@ Thứ tự:
 - **Dev (chọn cấu hình):** 32 câu, đều có đáp án, questions SHA `8bcaf522c870…`. Không có câu âm nên **không chỉnh ngưỡng gate trên dev**; giữ 0,67 như R0-R4.
 - **Test (chạy một lần):** 50 câu = 43 có đáp án + 7 câu âm, questions SHA `38caa04019b9…`. Nếu Hùng sửa đáp án khi kiểm chéo, ghi SHA mới **trước** khi chạy test.
 
-**Ứng viên** (nạp cùng đợt, dưới 0,01 USD):
+**Ứng viên** (nạp cùng đợt, 0,011 USD):
 - R0 = fixed-1000;
 - R1 = structure-500;
 - R3 = structure-500 + tiền tố;
@@ -558,8 +558,39 @@ S1000 thêm vì BM25 offline cho hướng tốt nhất (+0,042, KTC chứa 0).
 Mỗi ví dụ ghi lỗi nằm ở dữ liệu, truy hồi, lọc hay sinh. LDD-083 (dev) không dùng vì vượt ngân sách theo thiết kế.
 
 **Dự toán:**
-- nạp 4 cấu hình: dưới 0,01 USD;
-- truy hồi dev: 3 mã × 32 câu ≈ 100 lượt embedding, dưới 0,001 USD;
+- nạp 4 kho (r0, plain, meta, s1000): 4 lượt tải, 550.751 token, **0,011 USD** (`k3_index.py --mode count`; trước ghi "dưới 0,01", sửa cùng ngày, trước khi chạy);
+- truy hồi dev: tối đa 448 lượt, 0,0007 USD. Công cụ đo cả 7 mã (thêm R0, R2, R2h, R4 để mô tả, gần như không tốn thêm); luật chọn ở trên chỉ xét R1, R3, S1000;
 - chat test: 3 × 50 = 150 lượt gpt-4o-mini, khoảng 0,15-0,20 USD (gồm gợi ý khi từ chối).
 
-Chat cần tài khoản buyer, agent đã duyệt, đã mua và có credit (chưa dựng). Công cụ nạp kho luật chưa có: `k3_index.py` mới nhận ba bộ K1, sẽ mở rộng sau khi Hùng đồng ý phần đăng ký này.
+Chat cần tài khoản buyer, agent đã duyệt, đã mua và có credit (chưa dựng). Công cụ nạp và đo cho luật: xem mục kế tiếp.
+
+## 27/12 - K4: công cụ nạp và đo cho kho luật (chưa chạy thật)
+
+**Chi phí API: 0 USD.**
+
+| Việc | Kết quả | File | Hùng cần làm |
+|---|---|---|---|
+| Nạp kho luật | `k3_index.py` nhận thêm bộ `luat-dat-dai` (dữ liệu ở `data/prepared-k4`) và kho `s1000` = structure-1000 (overlap 0, min_size 200), đúng tham số đã đo trước bằng BM25. Mặc định vẫn chỉ ba bộ K1 | [k3_index.py](../../../experiments/rag/k3_index.py) | - |
+| R5 cho runner | `--r5 luat-dat-dai=S1000` (hoặc `=R3`, `=R1`) ghi agent và cấu hình của mã đã chọn vào R5 của manifest, để runner chạy bảng luật R0, R1, R5 mà không phải sửa runner. Chạy lại `real` trên kho đã ready không nạp gì, chỉ ghi manifest. Mã sai hoặc kho chưa có thì dừng **trước khi** gọi mạng | | Đồng ý cách đưa cấu hình luật vào R5 |
+| Đo truy hồi dev | `k3_retrieval_dev.py --datasets luat-dat-dai` đo 7 mã (thêm S1000, so S1000-R1). Mặc định vẫn ba bộ K1, số lượt K1 không đổi | [k3_retrieval_dev.py](../../../experiments/rag/k3_retrieval_dev.py) | - |
+
+`--mode count` cho kho luật:
+
+| Kho | Mã | Đoạn | Token | USD |
+|---|---|---:|---:|---:|
+| r0 fixed-1000 | R0 | 234 | 116.136 | 0,0023 |
+| plain structure-500 | R1, R2, R2h | 696 | 116.081 | 0,0023 |
+| meta structure-500 + tiền tố | R3, R4 | 696 | 202.443 | 0,0040 |
+| s1000 structure-1000 | S1000 | 332 | 116.091 | 0,0023 |
+| **Tổng** | | | **550.751** | **0,011** |
+
+- Tệp luật 320 KB, dưới giới hạn tải lên 5 MB. Kho có tiền tố là một request embedding khoảng 202 nghìn token, dưới trần 300 nghìn token mỗi request của OpenAI.
+- Kiểm tham số khi nạp phân biệt được s1000 với plain (cỡ 500 và 1000) và với r0 (khác method). Có test gọi đúng hàm `check_knowledge_base` của runner: R1 bị từ chối trên kho s1000 và ngược lại.
+- Chạy thử `--mode mock` trên 3 câu luật dev: 7 mã, 0 lỗi, 0 đoạn không định vị được.
+- Kiểm thử: test_k3_index **11 test** (thêm 5: cấu hình S1000, runner không lẫn kho 500/1000, R5 trong manifest đọc đúng qua `rag_config_for` của runner, `--r5` sai dừng trước khi gọi mạng, nạp được `files.json` của luật). experiments: 7 file **115 test, 0 lỗi**.
+
+Thứ tự chạy K4 khi được duyệt:
+1. `k3_index.py --mode real --datasets luat-dat-dai --indexes r0 plain meta s1000 --split dev --confirm-cost --max-usd 0.02 --out product-manifest-k4-dev.json` (tên riêng, không ghi đè manifest K1).
+2. `k3_retrieval_dev.py --mode real --manifest product-manifest-k4-dev.json --datasets luat-dat-dai --confirm-cost --max-calls 500 --max-usd 0.002`.
+3. Chọn mã theo luật đã đăng ký, ghi kết quả vào log **trước** khi chạy test.
+4. `k3_index.py --mode real ... --split test --r5 luat-dat-dai=<mã> --out product-manifest-k4-test.json` (không nạp lại), rồi runner H3 chạy R0, R1, R5 trên 50 câu test. Nếu mã chọn là R1 thì không dùng `--r5`, runner chạy R0, R1, R3 như đã đăng ký.
