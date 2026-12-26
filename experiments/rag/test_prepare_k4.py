@@ -1,7 +1,21 @@
 """Kiểm tra prepare_k4 trên văn bản luật nhỏ tự soạn, không cần tệp docx hay golden thật."""
 import unittest
 
-from prepare_k4 import Stop, articles, evidence_spans, subset
+import tempfile
+import zipfile
+import pathlib
+
+from prepare_k4 import Stop, articles, docx_text, evidence_spans, normalize, subset
+
+DOCX_XML = (
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+    "<w:p><w:r><w:t>Chương II</w:t></w:r></w:p>"
+    '<w:p><w:r><w:t xml:space="preserve">QUYỀN HẠN CỦA NHÀ NƯỚC, </w:t></w:r><w:r><w:br/>'
+    "<w:t>QUYỀN CỦA CÔNG DÂN</w:t></w:r></w:p>"
+    "<w:p><w:r><w:t>________</w:t></w:r></w:p>"
+    "<w:p><w:r><w:t>Điều 1. Phạm vi</w:t></w:r></w:p>"
+    "</w:body></w:document>"
+)
 
 LAW = (
     "Chương I\nQUY ĐỊNH CHUNG\n"
@@ -17,6 +31,20 @@ LAW = (
 
 def spans_text(provision):
     return [LAW[s:e] for s, e in evidence_spans(LAW, provision, articles(LAW))]
+
+
+class DocxTextTest(unittest.TestCase):
+    def test_text_is_what_ai_service_stores(self):
+        # Dòng có <w:br/> giữ khoảng trắng cuối; ai-service bỏ nó khi normalize, nên offset evidence phải tính trên
+        # bản đã normalize, nếu không sẽ lệch với start_char/end_char của kho.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "law.docx"
+            with zipfile.ZipFile(path, "w") as z:
+                z.writestr("word/document.xml", DOCX_XML)
+            text = docx_text(path)
+        self.assertEqual(text, normalize(text))
+        self.assertIn("NHÀ NƯỚC,\nQUYỀN CỦA CÔNG DÂN", text)
+        self.assertNotIn("____", text)
 
 
 class ArticlesTest(unittest.TestCase):

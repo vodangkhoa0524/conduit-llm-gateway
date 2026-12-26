@@ -1,0 +1,10 @@
+{
+ "data": "data\\prepared-k4\\luat-dat-dai",
+ "split": "dev",
+ "questions": 32,
+ "budget_chars": 5000,
+ "max_chunks": 20,
+ "ranker": "BM25 offline (k1 1.2, b 0.75)",
+ "baseline": "structure-500 không tiền tố",
+ "usd": 0
+}

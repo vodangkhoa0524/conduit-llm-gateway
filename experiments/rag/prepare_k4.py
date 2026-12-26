@@ -36,6 +36,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "ai-service"))
+from chunking import normalize  # noqa: E402  (ai-service chuẩn hóa văn bản trước khi cắt; offset phải tính trên bản này)
 OUT = HERE / "data" / "prepared-k4" / "luat-dat-dai"
 LAW_NAME = "Luật Đất đai 47/2026/QH16"
 DOC_ID = "luat-dat-dai-47-2026-qh16"
@@ -71,7 +73,9 @@ def docx_text(path: pathlib.Path) -> str:
                 parts.append("\n")
         lines.append("".join(parts).strip())
     text = "\n".join(line for line in lines if not re.fullmatch(r"_+", line))
-    return re.sub(r"\n{3,}", "\n\n", text).strip() + "\n"
+    # Chuẩn hóa như ai-service (bỏ khoảng trắng cuối dòng trong đoạn có ngắt dòng...): kho nạp vào sản phẩm và evidence
+    # phải cùng một văn bản, nếu không offset lệch và runner không định vị được đoạn.
+    return normalize(re.sub(r"\n{3,}", "\n\n", text).strip() + "\n")
 
 
 _ARTICLE = re.compile(r"(?m)^Điều (\d+)\.")
