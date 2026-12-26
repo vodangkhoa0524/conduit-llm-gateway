@@ -354,3 +354,34 @@ Chia tập (seed 42, phân tầng theo nhóm câu):
   - Đề xuất: giữ bộ này để chạy thử. Muốn đúng 5x10 thì cần soạn thêm và kiểm tay khoảng 3 câu âm cho test và vài câu âm cho dev. Hùng quyết.
 - Hùng kiểm chéo đáp án 43 câu test có đáp án, ưu tiên 21 câu trùng từ thấp.
 - Có nên commit văn bản luật (văn bản pháp luật, không có bản quyền) và tệp golden vào repo để người khác chạy lại được không? Hiện cả hai nằm ngoài repo.
+
+## 27/12 - K1: kiểm 50 câu âm MLQA của tập test
+
+**Chi phí API: 0 USD.** Câu âm MLQA là câu tự tạo: bài nguồn nằm ngoài kho, chuỗi đáp án gốc không xuất hiện trong kho. Phép kiểm này xem kho có trả lời được bằng cách diễn đạt khác không.
+
+**Người đọc là AI (Claude), không mù, chưa có người kiểm lại.** Cách làm:
+1. BM25 offline trên toàn kho 243 bài (cửa sổ 350 ký tự), đọc 3 đoạn khớp nhất của từng câu.
+2. Tìm thực thể và từ khóa chính của câu trong kho. Với các bài cùng chủ đề (Núi lửa trên Io, Thượng viện Hoa Kỳ, Lịch sử Malaysia, Cá voi xanh, Sự kiện 11 tháng 9, Thụy Sĩ, Úc, Đế quốc Anh), đọc thẳng các đoạn liên quan.
+
+Nhãn từng câu và lý do: [labels.csv](../../../experiments/rag/results/k1-mlqa-negatives-check-20261227/labels.csv), kèm các script tìm kiếm trong cùng thư mục.
+
+| Nhãn | Số câu | Ý nghĩa |
+|---|---:|---|
+| A - không trả lời được | 28 | Câu nêu rõ thực thể, kho không có thông tin |
+| B - mơ hồ, không trả lời được | 19 | Câu viết theo đoạn gốc nên thiếu chủ thể ("Phi đội bị ép làm gì...", "Ai là người đầu tiên thử vai?"); kho không có đoạn trả lời |
+| C - kho trả lời được | **3** | Xem bên dưới |
+
+Ba câu C:
+- **#31 `813850bb`** "Anh đã tham chiến chống lại ai từ năm 1914 đến 1918?". Bài "Đế quốc Anh" có câu "Anh tuyên chiến với Đức và các đồng minh của họ". **Trả lời được, nhãn âm sai.**
+- **#30 `7de53b18`** "Tổ chức chính phủ nào chịu trách nhiệm chọn thượng nghị sĩ?". Bài "Thượng viện Hoa Kỳ" ghi "mỗi thượng nghị sĩ được bầu bởi toàn thể người dân trong tiểu bang". Đáp án gốc (viện lập pháp tiểu bang) là cách chọn thời Lincoln. Kho trả lời được theo cách hiểu hiện tại.
+- **#43 `d96e257c`** "Họ đã lên máy bay nào?". Bài "Sự kiện 11 tháng 9" nêu các chuyến bay bị không tặc. Trả lời được theo cách hiểu khác.
+
+Ghi chú:
+- **#7 `18a6c178`** (người đưa ra Chính sách Kinh tế Mới của Malaysia) vẫn là A. Bài "Lịch sử Malaysia" dừng ở 1957 với Tunku Abdul Rahman, nên model dễ trả lời nhầm tên này: câu thử bịa tốt.
+- 14/200 câu MLQA test (5 câu âm) ở dạng Unicode tách dấu (NFD). BM25 trong backend chuẩn hóa NFC cả câu hỏi lẫn đoạn (`conduit_lexical_terms`), nên không ảnh hưởng. Embedding nhận nguyên văn như người dùng thật gõ.
+- Tập dev giữ nhãn tự động, không kiểm (theo đề xuất K1).
+
+### Cần bàn cùng nhau
+
+1. **Ba câu C:** đề xuất thay bằng câu kế tiếp trong nhóm 107 câu đã qua sàng lọc chưa dùng (cùng seed), rồi kiểm lại ba câu thay. Hoặc giữ nguyên 50 câu và báo Negative Rejection trên 47 câu A+B. Cần chốt trước khi khóa tập test; tôi chưa đổi `prepare_k1.py`.
+2. **19 câu B (38%)** mơ hồ do cách tạo câu âm (câu MLQA gốc viết theo một đoạn cụ thể). Negative Rejection của MLQA vì vậy chủ yếu đo "từ chối câu mơ hồ hoặc nói về thực thể không có trong kho". Khi trình bày nên tách số A và B.
