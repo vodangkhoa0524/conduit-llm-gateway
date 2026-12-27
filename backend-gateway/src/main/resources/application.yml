@@ -10,7 +10,10 @@ spring:
     hikari:
       # TASK-75 (V5, index HNSW tren kb_chunks): quet lap khi co WHERE agent_id, neu khong HNSW tra THIEU ket
       # qua o ~25% truy van (do tren FiQA). Bien cua pgvector, dat duoc ca truoc khi thu vien duoc nap.
-      connection-init-sql: SET hnsw.iterative_scan = relaxed_order
+      # K3 (27/12, docs/tasks/2026-12-21/log-khoa.md): ef_search 40 cua V5 KHONG du khi DB co nhieu kho gan giong
+      # nhau (92.576 doan, 52 agent): 1 cau MLQA nhan 0 doan, top-20 chi trung 92,5% voi quet chinh xac; quet lap
+      # khong cuu duoc. ef_search 400: 200/200, +3,5 ms. Mot cau lenh (set_config) vi Hikari chay 1 lenh.
+      connection-init-sql: "SELECT set_config('hnsw.iterative_scan', 'relaxed_order', false), set_config('hnsw.ef_search', '400', false)"
 
   jpa:
     hibernate:
