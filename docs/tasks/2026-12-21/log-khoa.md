@@ -731,3 +731,30 @@ Sự cố khi chạy, đã xử lý:
 | Truy hồi dev sau khi sửa (efs400) | ≤ 7.500 | ≤ 0,005 |
 | 5. Chat luật test | 150 + 150 retrieval-test | 0,102 + gợi ý |
 | **Tổng** | | **khoảng 0,33** |
+
+## 27/12 - K4: bảng chấm Citation Accuracy và kịch bản demo (không tốn phí)
+
+| Việc | Kết quả | File | Người kia cần làm |
+|---|---|---|---|
+| Bảng chấm trích dẫn | 43 câu có đáp án × R0, R1, R3, đọc từ `raw.jsonl` của đợt 5, không gọi API | [k4_citation_sheet.py](../../../experiments/rag/k4_citation_sheet.py), [citation_review.csv](../../../experiments/rag/results/k4-test-20261227-160053/citation_review.csv) | Chấm cột `cham_*` |
+| Kịch bản demo | 2 cảnh trên agent đã nạp: đổi cách cắt (LDD-004, R0 với R1), bật BM25 trên giao diện (LDD-006) | [demo-k4.md](demo-k4.md) | Đọc, chạy thử cùng Khoa trước buổi họp |
+
+Bảng chấm (`utf-8-sig`, mở được bằng Excel):
+- Mỗi dòng có câu hỏi, căn cứ chuẩn (điều, khoản), ý bắt buộc. Mỗi cấu hình có câu trả lời, trạng thái, **các điều mà đoạn nguồn thật sự bao phủ** (tính từ vị trí ký tự của đoạn) và một cột gợi ý.
+- Cột gợi ý chỉ để đọc nhanh, **không phải điểm**: "trả lời: khớp / thiếu / thêm / không nêu điều nào | nguồn: đủ căn cứ / THIẾU Điều X / không có".
+- Người chấm ghi `cham_*` = 1 (trích đúng căn cứ), 0 (sai hoặc thiếu), R (từ chối, tính là trượt). `--score` từ chối tính khi còn ô trống. Script không ghi đè tệp đã có, để không xóa phần đã chấm.
+- 3 test (`test_k4_citation_sheet.py`).
+
+Gợi ý tự động (chưa ai kiểm):
+
+| | Nguồn bao phủ căn cứ chuẩn | Câu trả lời nêu số điều | Từ chối |
+|---|---:|---:|---:|
+| R0 | 23/43 | 8 (+1 một phần) | 14 |
+| R1 | 31/43 | khoảng 15 | 8 |
+| R3 | 31/43 | khoảng 15 | 8 |
+
+- Khoảng 20/43 câu trả lời **không nêu số điều nào**, dù nguồn có chứa điều đúng. Chat chỉ hiện nguồn dạng "tệp (đoạn …)", không có tên điều. Vì vậy Citation Accuracy theo nghĩa "câu trả lời dẫn đúng điều" sẽ thấp hơn nhiều so với độ phủ nguồn.
+
+### Cần bàn cùng nhau
+- Citation Accuracy chấm theo **câu trả lời** (dẫn đúng điều) hay theo **nguồn** (đoạn có chứa căn cứ)? Đăng ký trước (tasks.md mục 4) ghi "đúng **và đủ** điều/khoản hỗ trợ kết luận" nhưng không nói rõ là ở câu trả lời hay ở nguồn. Cần chốt **trước khi** chấm. Nếu chấm theo câu trả lời, báo cáo phải nói rõ prompt hiện không yêu cầu nêu số điều.
+- Ai chấm: cần người đọc văn bản luật gốc, không dùng LLM.
