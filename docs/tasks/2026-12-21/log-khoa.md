@@ -955,3 +955,51 @@ Không có lượt LLM.
   - LDD-003 R1 có đủ "3. Nhóm đất dự trữ phát triển" (cùng đoạn với khoản 2, hạng 5) mà vẫn trả lời "hai nhóm". Đây là lỗi sinh, không phải truy hồi.
   - LDD-004 R0: đoạn 0 kết thúc đúng ở "1. Bồi", nên định nghĩa bị cắt đứt.
 - Người kiểm vẫn phải đối chiếu văn bản gốc và chọn câu cuối cùng.
+
+## 27/12 - Tổng kết trạng thái phần Khoa (cuối ngày)
+
+Mục này thay dòng trạng thái ở đầu log (ghi ngày 24/12, khi K3 và K4 chưa bắt đầu).
+
+| Việc | Trạng thái | Ở đâu |
+|---|---|---|
+| K1 kho và bộ câu | Xong | các mục 24-26/12 |
+| K2a BM25, K2b tiêu đề (metadata) | Xong | các mục 25-26/12 |
+| K3 truy hồi dev R0-R4, R2h | **Xong**, đo lại sau khi sửa `ef_search` và sau sự cố cache | mục "K3: kết quả truy hồi dev…" |
+| K3 sửa form `top_k`, đối chiếu giao diện với backend | Xong | mục "K3: đối chiếu giao diện…" |
+| K4 case study luật | Test 50 câu (R0/R1/R3) xong. **Để sau theo quyết định 27/12:** kiểm tay đáp án, chấm Citation, chọn ví dụ, R2 trên test | các mục K4 |
+| K5 màn hình kiểm thử | P1 xong (thứ hạng, tiêu đề, cosine). P2 (PCA, graph) để sau | - |
+| K6 review H2/H3 | Xong (26/12) | `log-hung.md` |
+| Hướng dẫn chọn cấu hình, phần truy hồi | **Bản nháp** | [huong-dan-chon-cau-hinh.md](huong-dan-chon-cau-hinh.md) |
+
+**Kiểm thử ngày 27/12:**
+- Backend: **332 test, 0 lỗi**, toàn bộ `./mvnw -o test`.
+  - Máy thiếu bộ nhớ nên Mockito không tự gắn agent được. Phải chạy với `-DargLine="-javaagent:<byte-buddy-agent-1.17.7.jar>"`.
+- ai-service: 205 test, 0 lỗi.
+- experiments: 124 test, 0 lỗi.
+- Frontend: `tsc --noEmit` và eslint không báo lỗi.
+
+**Đã push** `dangkhoa` lên origin (`f1e8aca`).
+
+**Cần Hùng:**
+1. Khóa R5 và chạy H3 (ba bảng cuối trên test). Điểm xuất phát R5: Qasper R3, ConditionalQA R3, MLQA R4.
+2. Quyết có coi R2 là tương đương R4 ở MLQA không (chênh +0,003 [-0,020; +0,028]).
+3. Xem việc tôi sửa `eval_rag_product.py`: không lưu truy hồi rỗng vào cache.
+4. Review K2 và K3 (K6), ghi vào cuối log này.
+
+### Bảng chỉ số dùng trong đánh giá RAG
+
+| Chỉ số | Đo gì | Cách tính | Chiều tốt | Nguồn | Đã đo |
+|---|---|---|---|---|---|
+| Context Recall | Bằng chứng có vào ngữ cảnh không | Số đoạn bằng chứng được ngữ cảnh phủ ≥ 50% ký tự / số đoạn bằng chứng | cao | Nhóm định nghĩa (cùng ý RAGAS, không dùng LLM chấm) | Dev 3 bộ + luật; test luật |
+| Context Precision | Phần có ích của ngữ cảnh | Số đoạn chạm bằng chứng / số đoạn trong ngữ cảnh | cao | Nhóm định nghĩa | Như trên |
+| Đúng tài liệu | Ngữ cảnh có đoạn thuộc đúng tài liệu | 0/1, trung bình | cao | Nhóm định nghĩa | Như trên |
+| Answer Recall | Câu trả lời chứa bao nhiêu từ của đáp án | Token chung (tính lặp) / token đáp án, lấy max qua các đáp án | cao | Nhóm định nghĩa | Test luật |
+| F1, EM | Trùng từ, khớp tuyệt đối | Như SQuAD, lấy max qua các đáp án | cao | SQuAD (Rajpurkar và cộng sự, 2016) | Test luật |
+| False Refusal | Từ chối câu có đáp án | Số câu có đáp án mang trạng thái `INSUFFICIENT_EVIDENCE` / số câu có đáp án | **thấp** | Nhóm định nghĩa | Test luật |
+| Negative Rejection | Từ chối đúng câu ngoài phạm vi | Số câu không có đáp án bị từ chối / số câu không có đáp án | cao | RGB (Chen và cộng sự, AAAI 2024) | Test luật (7 câu) |
+| Faithfulness | Bám ngữ cảnh, không bịa | Chấm từng nhận định | cao | RAGAS (Es và cộng sự, 2024) | **Chưa đo** |
+| Citation Accuracy | Dẫn đúng và đủ căn cứ | Số câu đúng và đủ / số câu có đáp án, người chấm | cao | Nhóm định nghĩa (đăng ký trước) | **Chưa đo** |
+| p95 | Độ trễ đầu-cuối | Phân vị 95 của thời gian một lượt chat | thấp | Chuẩn chung | Test luật |
+| USD/câu | Chi phí trả lời | Chi phí trong `usage_logs`, chưa gồm embedding câu hỏi và lượt gợi ý khi từ chối | thấp | Nhóm định nghĩa | Test luật |
+
+- **Ba bảng cuối (Qasper, ConditionalQA, MLQA trên test) chưa có.** Đó là H3. Số K3 là số truy hồi trên dev, dùng để chọn cấu hình, không thay được bảng cuối.
