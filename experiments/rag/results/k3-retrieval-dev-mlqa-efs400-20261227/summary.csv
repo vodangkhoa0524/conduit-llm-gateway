@@ -1,0 +1,7 @@
+dataset,config,n,answerable,errors,pre_recall,post_recall,pre_precision,post_precision,pre_right_doc,pre_n_chunks,pre_chars,missing_evidence,gated_answerable,gated_unanswerable,unlocated_chunks,recall_not_computed
+mlqa,R0,450,400,0,0.51,0.51,0.1033,0.1035,0.655,5.1067,4765.0022,196,1,1,0,0
+mlqa,R1,450,400,0,0.6825,0.68,0.0528,0.0527,0.7925,13.2178,4793.6289,127,1,0,0,0
+mlqa,R2,450,400,0,0.8025,0.8,0.0633,0.0633,0.8875,12.8044,4797.7778,79,1,0,0,0
+mlqa,R2h,450,400,0,0.7975,0.795,0.0627,0.0627,0.885,12.8222,4800.8133,81,1,0,0,0
+mlqa,R3,450,400,0,0.655,0.6525,0.05,0.05,0.7525,13.2689,4797.66,138,1,0,0,0
+mlqa,R4,450,400,0,0.805,0.8025,0.0632,0.0631,0.88,12.8556,4801.5222,78,1,0,0,0

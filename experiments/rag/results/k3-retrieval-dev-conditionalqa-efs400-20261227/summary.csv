@@ -1,0 +1,7 @@
+dataset,config,n,answerable,errors,pre_recall,post_recall,pre_precision,post_precision,pre_right_doc,pre_n_chunks,pre_chars,missing_evidence,gated_answerable,gated_unanswerable,unlocated_chunks,recall_not_computed
+conditionalqa,R0,285,271,0,0.8466,0.8466,0.2832,0.2832,0.9742,5.0877,4869.3123,27,0,0,0,0
+conditionalqa,R1,285,271,0,0.8466,0.8466,0.1178,0.1178,0.9889,14.5544,4827.1789,18,0,0,0,0
+conditionalqa,R2,285,271,0,0.8,0.8,0.1166,0.1166,0.9889,13.593,4824.1333,25,0,0,0,0
+conditionalqa,R2h,285,271,0,0.8401,0.8401,0.1243,0.1243,0.9926,13.7719,4816.7053,21,0,0,0,0
+conditionalqa,R3,285,271,0,0.926,0.926,0.1269,0.1269,0.9963,14.9789,4826.2807,8,0,0,0,0
+conditionalqa,R4,285,271,0,0.8809,0.8809,0.1271,0.1271,0.9926,14.0842,4814.4807,13,0,0,0,0

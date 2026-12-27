@@ -233,6 +233,22 @@ class StatsTest(unittest.TestCase):
         self.assertLess(better["p"], 0.001)
 
 
+class RetrievalCacheTest(unittest.TestCase):
+    def test_empty_hits_are_not_cached(self):
+        # Backend trả rỗng cả khi lỗi truy hồi: không được lưu thành kết quả vĩnh viễn.
+        answers = [[], [{"chunk_text": "x"}], [{"chunk_text": "y"}]]
+        backend = mock.Mock()
+        backend.retrieval_test.side_effect = lambda agent, q: answers.pop(0)
+        store, q = p.Store(":memory:"), [question("q1")]
+        first = p.retrieve_all(backend, store, "a", "kb", {}, "v", q)
+        second = p.retrieve_all(backend, store, "a", "kb", {}, "v", q)
+        third = p.retrieve_all(backend, store, "a", "kb", {}, "v", q)
+        self.assertEqual([], first["q1"]["hits"])
+        self.assertEqual("x", second["q1"]["hits"][0]["chunk_text"])
+        self.assertEqual(second, third)   # hit thật thì lấy từ cache, không gọi lần 3
+        self.assertEqual(2, backend.retrieval_test.call_count)
+
+
 class CacheOnlyTest(unittest.TestCase):
     def test_offline_and_count_never_reach_the_network(self):
         with tempfile.TemporaryDirectory() as tmp:

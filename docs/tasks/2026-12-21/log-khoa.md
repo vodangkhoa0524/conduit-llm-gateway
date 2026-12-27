@@ -786,3 +786,143 @@ Bảng kiểm:
   - Ngoài ra 42 đoạn bắt đầu giữa câu.
   - Ảnh hưởng tới bảng test: **không đoạn vụn nào vào prompt** ở cả 50 câu R1. Nhưng đoạn nội dung mất số khoản, nên khó dẫn "khoản 8 Điều 27".
   - Hướng sửa sau, cần nạp lại và đo lại: coi đầu khoản ("1.", "a)") là dấu tách ưu tiên, và gộp mảnh dưới `min_size` vào đoạn liền kề trong cùng điều. Không sửa bây giờ vì bảng test đã chạy với chunker hiện tại.
+
+## 27/12 - K4: cắt tới khoản, điểm (phương pháp `legal`)
+
+Khoa yêu cầu sau khi xem cách cắt luật: `structure` chỉ bám tới cấp Điều, khoản và điểm bị cắt theo độ dài.
+**Thêm sau khi đã chạy test K4, nên đây là đề xuất cải tiến, chọn trên dev.** Không đổi hành vi của `structure`; các kho và số liệu đã có giữ nguyên.
+
+| Việc | Kết quả | File |
+|---|---|---|
+| Chunker `legal` | Như `structure` (Phần > Chương > Mục > Điều), rồi cắt tiếp trong điều theo khoản ("1. ") và điểm ("a) "), nhận theo đúng thứ tự (năm "2026." hay khoản trích dẫn bắt đầu lại từ 1 không bị nhận nhầm). Khoản vừa `size` không bao giờ bị cắt; khoản dài hơn tách thành câu dẫn + từng điểm; gộp tham lam các đơn vị liền nhau trong cùng điều; số khoản/chữ điểm luôn dính với câu đầu. `heading_path` thêm cấp khoản, đoạn chỉ có điểm mang câu dẫn của khoản: "Khoản 1, điểm d - khoản 3: Các trường hợp chuyển mục đích … bao gồm:". Văn bản không có điều thì cắt giống hệt `structure` | [chunking.py](../../../ai-service/chunking.py) `chunk_legal`, 5 test mới trong [test_chunking.py](../../../ai-service/tests/test_chunking.py) (ai-service 205 test qua) |
+| Đưa lên sản phẩm | Backend nhận `legal` (`RagConfigOptions`, `ChunkingParams`), form có "legal (article, clause, point)" kèm giải thích, OpenAPI cập nhật | Java, [types.ts](../../../frontend/lib/api/types.ts), [rag-config-form.tsx](../../../frontend/components/rag-config-form.tsx) |
+| Công cụ đo | Kho `legal` (cắt 500) cho luật, mã RL (vector) và RL2 (vector + BM25), so với R1 và R2 | [k3_index.py](../../../experiments/rag/k3_index.py), [k3_retrieval_dev.py](../../../experiments/rag/k3_retrieval_dev.py) (experiments 123 test qua) |
+
+Trên văn bản luật (cắt 500):
+
+| | structure-500 | legal-500 |
+|---|---:|---:|
+| Số đoạn | 696 | 691 |
+| Mảnh dưới 30 ký tự | 29 | 5 |
+| Đoạn bắt đầu giữa dòng | 71 | 52 |
+| Đoạn chứa hai điều | 0 | 0 |
+| Dài nhất | 500 | 500 |
+
+5 mảnh còn lại là đuôi câu của một khoản hoặc điểm dài hơn 500 ký tự mà đoạn bên cạnh đã đầy.
+
+BM25 offline trên 32 câu dev (0 USD, cùng quy ước mục 27/12 ở trên, [kết quả](../../../experiments/rag/results/k4-bm25-offline-dev-legal-20261227/)):
+
+| Cấu hình | Recall | Đủ bằng chứng | Chênh với structure-500 [KTC 95%] |
+|---|---:|---:|---|
+| structure-500 | 0,807 | 21/32 | - |
+| legal-500 | 0,822 | 22/32 | +0,016 [0,000; +0,047] |
+| legal-500 + tiền tố | 0,802 | 21/32 | -0,005 [-0,052; +0,047] |
+| legal-1000 | 0,838 | 23/32 | +0,031 [-0,034; +0,102] |
+
+- Chênh nhỏ. Thước đo này tính bằng chứng là "tìm thấy" khi phủ 50%, nên gần như không thấy lợi ích chính của `legal`: đoạn trọn khoản và có nhãn khoản.
+- Khoa báo đã duyệt nạp kho `legal` cho luật (0,0023 USD, 116.092 token) và đo bằng vector trên dev. Kết quả ở mục sau.
+
+### Kết quả `legal` bằng vector trên dev (đã chạy thật)
+
+- Nạp kho `legal` cho luật: 691 đoạn trong DB, đều có embedding, dài nhất 500 ký tự, 5 mảnh dưới 30 ký tự. Khớp với số đo offline. Ước tính 0,0023 USD (116.092 token). Các kho cũ có sẵn, không nạp lại. Manifest: `experiments/rag/product-manifest-k4-dev-legal.json`.
+- Đo 32 câu dev: 64 lượt truy hồi mới (RL, RL2), khoảng 0,0001 USD. Các mã cũ lấy từ cache; R1 vẫn ra 0,588, trùng lần đo trước. [Kết quả](../../../experiments/rag/results/k4-retrieval-dev-legal-20261227/).
+
+| Mã | Kho | Recall | Thiếu bằng chứng | Đoạn TB |
+|---|---|---:|---:|---:|
+| R1 | structure-500 | 0,588 | 8 | 12,8 |
+| RL | legal-500 | 0,604 | 8 | 13,5 |
+| R2 | structure-500 + BM25 | 0,750 | 2 | 12,3 |
+| RL2 | legal-500 + BM25 | 0,744 | 3 | 12,8 |
+
+| Cặp | Chênh | KTC 95% |
+|---|---:|---|
+| RL - R1 | +0,016 | [-0,052; +0,099] |
+| RL2 - R2 | -0,005 | [-0,099; +0,094] |
+
+- Mỗi cặp chỉ khác nhau ở 4 câu, 2 câu tốt hơn và 2 câu kém hơn:
+  - RL so với R1: LDD-013 (0 lên 1), LDD-055 (0,33 lên 0,67); LDD-017 (0,5 xuống 0), LDD-028 (0,67 xuống 0,33).
+  - RL2 so với R2: LDD-013, LDD-055 tốt hơn; LDD-017, LDD-057 (1 xuống 0) kém hơn.
+- **Kết luận: trên dev, cắt tới khoản/điểm không cải thiện truy hồi đo được**, bằng vector cũng như khi thêm BM25. Không đề xuất đưa RL/RL2 vào test 50 câu, nên không cần xin thêm khoảng 0,035 USD mỗi mã.
+- Vẫn giữ `legal` trong sản phẩm làm một tùy chọn. Lợi ích của nó là mỗi đoạn trọn một khoản và có nhãn khoản, giúp trích dẫn dễ hơn. Context Recall không đo được lợi ích này. Nếu muốn chứng minh thì phải đo bằng bảng Citation, việc này chưa làm.
+
+## 27/12 - K3: kết quả truy hồi dev sau khi sửa `ef_search` (đã chạy thật)
+
+Số chính thức là bản `efs400`. Bản `efs40` giữ để đối chiếu. Kết quả: [Qasper](../../../experiments/rag/results/k3-retrieval-dev-qasper-efs400-20261227/), [ConditionalQA](../../../experiments/rag/results/k3-retrieval-dev-conditionalqa-efs400-20261227/), [MLQA](../../../experiments/rag/results/k3-retrieval-dev-mlqa-efs400-20261227/).
+
+### Sự cố: cache bị nhiễm, đã đo lại
+
+- Lần đo đầu cho ra hai ô bất thường:
+  - Qasper R1: 405/479 câu bị tính là "gate loại hết", recall sau gate chỉ còn 0,017;
+  - ConditionalQA R2: 222/285 câu có truy hồi rỗng.
+- Nguyên nhân:
+  - Đợt chạy lúc 15:43 bị dừng giữa chừng vì máy thiếu bộ nhớ (HTTP 500 lúc 15:54).
+  - Khi truy hồi lỗi, backend nuốt lỗi và trả danh sách rỗng (`KnowledgeRetrievalService`, cố ý để chat vẫn trả lời được). Danh sách này trông giống hệt trường hợp cổng chặn hết.
+  - Runner lưu danh sách rỗng vào cache, nên lần đo sau dùng lại.
+  - Có 926 bản ghi rỗng. Log backend từ 16:00 đến lúc đo xong không có lần truy hồi lỗi nào.
+- Cách xử lý:
+  - Sao lưu cache, xoá 926 bản ghi rỗng, chuyển kết quả hỏng sang `results/_stale-20261227/`.
+  - Đo lại Qasper (313 lượt) và ConditionalQA (234 lượt). Các phần khác lấy từ cache.
+  - MLQA không phải đo lại: chạy lúc 16:10, sau khi backend khởi động lại.
+- Sửa gốc: `retrieve_all` trong `eval_rag_product.py` (file của Hùng) không lưu danh sách rỗng nữa. Câu bị cổng chặn thật chỉ tốn thêm 1 lượt embedding mỗi lần chạy. Có test `RetrievalCacheTest`.
+- Đã kiểm các kết quả khác:
+  - dev luật (15:43): 0 lỗi, 0 câu bị gate, số liệu trùng lần đo 19:31;
+  - test luật 50 câu: chạy 16:00:53 qua chat, không qua cache `ret:`.
+  - Hai kết quả này không bị ảnh hưởng.
+
+### Context Recall trước gate (chỉ số chính), efs400
+
+Mọi ô: 0 lỗi, 0 đoạn không định vị được. Câu có đáp án bị gate loại hết: Qasper 0, ConditionalQA 0, MLQA 1 câu mỗi mã (R0 thêm 1 câu không có đáp án).
+
+| Mã | Qasper (400) | ConditionalQA (271) | MLQA (400) |
+|---|---:|---:|---:|
+| R0 | 0,236 | 0,847 | 0,510 |
+| R1 | 0,284 | 0,847 | 0,682 |
+| R2 | 0,274 | 0,800 | 0,802 |
+| R2h | 0,370 | 0,840 | 0,797 |
+| R3 | **0,516** | **0,926** | 0,655 |
+| R4 | 0,452 | 0,881 | **0,805** |
+
+Chênh (bootstrap ghép cặp, 10.000 lần, seed 42, chỉ mô tả, không hiệu chỉnh Holm):
+
+| Cặp | Qasper | ConditionalQA | MLQA |
+|---|---|---|---|
+| R2 - R1 | -0,010 [-0,040; +0,019] | -0,047 [-0,076; -0,018] | +0,120 [+0,083; +0,158] |
+| R2h - R1 | +0,086 [+0,051; +0,119] | -0,007 [-0,034; +0,020] | +0,115 [+0,077; +0,152] |
+| R3 - R1 | +0,232 [+0,185; +0,278] | +0,079 [+0,050; +0,110] | -0,028 [-0,058; +0,000] |
+| R4 - R2 | +0,178 [+0,132; +0,223] | +0,081 [+0,052; +0,111] | +0,003 [-0,020; +0,028] |
+| R4 - R2h | +0,083 [+0,043; +0,121] | +0,041 [+0,016; +0,068] | +0,007 [-0,015; +0,030] |
+| R1 - R0 | +0,048 [+0,004; +0,092] | -0,000 [-0,035; +0,036] | +0,172 [+0,128; +0,217] |
+| R4 - R1 (thêm, cho luật 1) | +0,168 [+0,121; +0,214] | +0,034 [+0,001; +0,069] | +0,122 [+0,085; +0,160] |
+
+Cặp R4 - R1 không có trong danh sách đã đăng ký. Tôi tính thêm bằng cùng hàm `rag_stats.paired`, vì luật 1 cần chênh của mã tốt nhất so với R1, mà ở MLQA mã tốt nhất là R4.
+
+### So với efs40
+
+- Qasper và ConditionalQA: mọi mã đổi không quá 0,003. Các kho này ít đoạn trên mỗi agent nên HNSW gần như không rơi đoạn.
+- MLQA: R1 tăng 0,013 (0,669 lên 0,682), R3 tăng 0,026 (0,629 lên 0,655). Các mã có BM25 gần như không đổi, vì BM25 bù được đoạn mà vector bỏ sót.
+- Không kết luận nào đổi. Riêng MLQA: ở efs40, R2, R2h và R4 bằng nhau (0,800); ở efs400, R4 cao nhất nhưng chỉ hơn R2 0,003.
+
+### Áp luật đã khóa trước
+
+1. **Điểm xuất phát R5:**
+   - Qasper: **R3** (R3 - R1 +0,232, KTC không chứa 0);
+   - ConditionalQA: **R3** (+0,079, KTC không chứa 0);
+   - MLQA: **R4** (R4 - R1 +0,122, KTC không chứa 0). Lưu ý R4 và R2 gần như bằng nhau (+0,003 [-0,020; +0,028]), còn R2 không cần kho `meta`. Luật chọn mã cao nhất nên ghi R4. Hùng xem có muốn coi R2 là tương đương không.
+   - R2h không cao nhất ở bộ nào, nên không cần thêm vào runner.
+2. **Tiêu đề có cần vào embedding không (R4 - R2h):**
+   - Qasper: R4 hơn có ý nghĩa, **tiêu đề trong embedding có ích**;
+   - ConditionalQA: R4 hơn có ý nghĩa, **tiêu đề trong embedding có ích**;
+   - MLQA: KTC chứa 0, **chưa thấy cần nạp lại kho có tiền tố**.
+3. **Lỗi do lọc:** gần như không có. Gate chỉ loại hết 0-1 câu có đáp án mỗi ô, nên `gate_only` với ngưỡng 0,67 không làm mất câu.
+
+- Đọc thêm: BM25 chỉ có ích khi đi kèm tiêu đề ở Qasper và ConditionalQA (R2 không hơn R1, nhưng R2h và R4 hơn). Ở MLQA, BM25 thuần đã có ích (+0,120). Lý do có thể là ở Qasper và ConditionalQA, câu hỏi nêu tên tài liệu, còn đoạn văn không chứa tên đó.
+
+### Chi phí đợt efs400
+
+Lượt truy hồi mới:
+- MLQA 2.066;
+- Qasper 2.321 + 121 + 313 (lần đầu, lần bị ngắt, lần đo lại);
+- ConditionalQA 866 + 234;
+- tổng **5.921 lượt**, chỉ embedding câu hỏi, dưới 0,005 USD theo dự toán.
+
+Không có lượt LLM.

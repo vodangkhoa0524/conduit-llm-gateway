@@ -501,7 +501,11 @@ def retrieve_all(backend, store: Store, agent: str, kb_print: str, effective: di
                 found = {"error": "question_too_long_for_retrieval_test"}
             else:
                 found = {"hits": backend.retrieval_test(agent, q["question"])}
-            store.put(key, found)
+            # Không lưu danh sách rỗng: backend nuốt lỗi truy hồi (embedding, DB) thành danh sách rỗng, giống hệt lúc
+            # cổng chặn hết. Lưu vào cache thì lỗi tạm thời thành kết quả vĩnh viễn (27/12: 926 bản ghi rỗng từ đợt
+            # chạy thiếu bộ nhớ làm hỏng Qasper R1 và ConditionalQA R2). Câu bị cổng chặn thật chỉ tốn thêm 1 lượt.
+            if found.get("hits") != []:
+                store.put(key, found)
         out[q["qid"]] = found
     return out
 
