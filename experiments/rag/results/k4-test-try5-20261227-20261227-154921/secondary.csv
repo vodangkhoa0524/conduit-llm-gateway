@@ -1,0 +1,4 @@
+dataset,config,answerable,n,status_refused,status_refused_n,content_refused,content_refused_n,status_content_mismatch,status_content_mismatch_n,gold_document_hit_at_1,gold_document_hit_at_1_n,gold_document_hit_at_5,gold_document_hit_at_5_n,gold_doc_share,gold_doc_share_n,retrieval_failure,retrieval_failure_n,generation_failure,generation_failure_n,suspected_unsupported_answer,suspected_unsupported_answer_n,evidence_found,evidence_rank_median,sources_unverified
+luat-dat-dai,R0,1,5,0.4,5,0.4,5,0.0,5,1.0,5,1.0,5,1.0,5,0.4,5,0.0,5,0.0,5,4,3,2
+luat-dat-dai,R1,1,5,0.0,5,0.2,5,0.2,5,1.0,5,1.0,5,1.0,5,0.2,5,0.0,5,0.0,5,4,2,0
+luat-dat-dai,R3,1,5,0.2,5,0.2,5,0.0,5,1.0,5,1.0,5,1.0,5,0.2,5,0.0,5,0.0,5,4,1,1

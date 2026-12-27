@@ -594,3 +594,140 @@ Thứ tự chạy K4 khi được duyệt:
 2. `k3_retrieval_dev.py --mode real --manifest product-manifest-k4-dev.json --datasets luat-dat-dai --confirm-cost --max-calls 500 --max-usd 0.002`.
 3. Chọn mã theo luật đã đăng ký, ghi kết quả vào log **trước** khi chạy test.
 4. `k3_index.py --mode real ... --split test --r5 luat-dat-dai=<mã> --out product-manifest-k4-test.json` (không nạp lại), rồi runner H3 chạy R0, R1, R5 trên 50 câu test. Nếu mã chọn là R1 thì không dùng `--r5`, runner chạy R0, R1, R3 như đã đăng ký.
+
+## 27/12 - Chạy thật đợt 1-4 (Hùng đã duyệt): nạp kho K3/K4, chọn cấu hình luật trên dev
+
+**Chi phí API (ước tính bằng tiktoken, chưa đối chiếu log nhà cung cấp):** xem bảng cuối mục.
+
+Môi trường: tài khoản creator riêng `k3-eval-creator@conduit.test` trên DB local, mật khẩu ngẫu nhiên trong `.env`. Mỗi (bộ, kho) một agent tên `K3 eval <bộ> <kho>`.
+
+### K4 - chọn cấu hình luật theo luật đã đăng ký (ghi trước khi chạy test)
+
+Nạp 4 kho luật, số đoạn trong DB khớp đếm offline: r0 234, plain 696, meta 696, s1000 332. Truy hồi dev: 32 câu × 7 mã = 224 lượt retrieval-test, 0 lỗi, 0 đoạn không định vị được, gate không loại câu nào. Kết quả: [results/k4-retrieval-dev-20261227/](../../../experiments/rag/results/k4-retrieval-dev-20261227/).
+
+| Mã | Context Recall trước gate | Precision | Đoạn | Ký tự | Câu thiếu bằng chứng |
+|---|---:|---:|---:|---:|---:|
+| R0 fixed-1000 | 0,509 | 0,181 | 5,0 | 4.940 | 12 |
+| **R1 structure-500** | **0,588** | 0,110 | 12,8 | 4.744 | 8 |
+| R2 R1 + BM25 | 0,750 | 0,133 | 12,3 | 4.794 | 2 |
+| R2h R1 + BM25 có tiêu đề | 0,775 | 0,135 | 12,3 | 4.784 | 2 |
+| R3 R1 + tiền tố | 0,604 | 0,110 | 14,3 | 4.762 | 8 |
+| R4 R3 + BM25 có tiêu đề | 0,791 | 0,135 | 12,9 | 4.801 | 3 |
+| S1000 structure-1000 | 0,562 | 0,166 | 6,1 | 4.520 | 11 |
+
+Chênh ghép cặp (bootstrap 10.000, seed 42, mô tả, không Holm):
+
+| Cặp | Chênh | KTC 95% |
+|---|---:|---|
+| R2 - R1 | +0,161 | [+0,052; +0,286] |
+| R2h - R1 | +0,188 | [+0,073; +0,318] |
+| R3 - R1 | +0,016 | [-0,099; +0,130] |
+| R4 - R2 | +0,042 | [-0,010; +0,099] |
+| R4 - R2h | +0,016 | [-0,083; +0,115] |
+| R1 - R0 | +0,079 | [-0,060; +0,221] |
+| S1000 - R1 | -0,026 | [-0,141; +0,083] |
+
+**Áp luật đã đăng ký:** ứng viên vector R1 0,588, R3 0,604, S1000 0,562. R3 cao nhất nhưng hơn R1 0,016 < 0,02, nên theo thứ tự ưu tiên **chọn R1**. Vì chọn R1, bảng test luật chạy **R0, R1, R3** (đúng như đăng ký), không dùng `--r5`.
+
+**Phát hiện ngoài luật chọn (ghi là sau khi xem dev):**
+- Trên luật, thêm BM25 tăng rõ Context Recall: R2 và R2h hơn R1 có KTC không chứa 0. Câu thiếu bằng chứng giảm từ 8 xuống 2.
+- Tiêu đề (tiền tố) gần như không đổi gì khi chỉ dùng vector (R3 - R1 +0,016), và chỉ thêm một ít khi đã có BM25.
+- structure-1000 tốt nhất trong BM25 offline nhưng kém R1 khi xếp hạng bằng vector. Số offline không thay được số sản phẩm.
+- Luật chọn chỉ xét ba ứng viên vector vì tasks.md mục 4 đặt câu hỏi về tiêu đề (R1 với R3). **Đề xuất cho Hùng, không phải luật đã đăng ký:** thêm R2 (hoặc R4) vào bảng test luật. Runner chạy được ngay vì manifest test có sẵn agent của R2/R4; thêm khoảng 50 lượt chat mỗi mã, khoảng 0,05 USD. Nếu thêm thì báo rõ là bổ sung sau khi xem dev.
+
+### Phát hiện quan trọng: chỉ mục HNSW làm rơi đoạn khi DB có nhiều kho
+
+Khi đo MLQA dev, câu `ae3f55c5…` ("Hệ thống miễn dịch tấn công cái gì?") có **0 đoạn** ở R1 và R3, kho có 243 bài. Chạy lại đúng câu SQL `findNearestChunks` trong Postgres với embedding của câu này, trên kho R1 (pgvector 0.8.6, `hnsw.iterative_scan = relaxed_order` như backend):
+
+| Cách tìm | Số đoạn (LIMIT 50) |
+|---|---:|
+| Chỉ mục HNSW, `ef_search` 40 (mặc định) | **0** |
+| Như trên, `max_scan_tuples` 200.000 hoặc `work_mem` 64 MB | 0 |
+| `ef_search` 200 | 50 |
+| Quét chính xác (tắt chỉ mục) | 50, gần nhất 0,486 |
+
+- DB hiện có 92.576 đoạn của 52 agent; mỗi bộ K3 có ba kho gần giống nhau (r0, plain, meta). Chỉ mục HNSW dùng chung cho mọi agent, lọc `agent_id` sau khi tìm, và quét lặp không cứu được trường hợp này.
+- Mẫu 10 câu MLQA dev (seed 7), 20 đoạn đầu trên kho R1, so với quét chính xác. Đo không chạm sản phẩm.
+
+  | `ef_search` | Trùng với quét chính xác | Thời gian truy vấn trung bình |
+  |---:|---:|---:|
+  | 40 (hiện tại) | 185/200 (92,5%) | 7,1 ms |
+  | 100 | 189/200 | 6,9 ms |
+  | 200 | 195/200 | 8,0 ms |
+  | 400 | 200/200 | 10,6 ms |
+
+- Ảnh hưởng:
+  - Chất lượng truy hồi của một agent **phụ thuộc dữ liệu của agent khác**.
+  - Số dev vừa đo của các cấu hình chỉ dùng vector (R0, R1, R3, S1000) có thể bị hạ một ít. Nhánh BM25 tìm chính xác nên R2/R2h/R4 ít bị ảnh hưởng hơn; khoảng cách giữa BM25 và vector có thể bị phóng đại một phần.
+  - Kết quả không tái lập được nếu DB đổi (thêm hoặc xóa kho).
+- Ngoài câu rỗng, không câu nào lấy được dưới 3.000 ký tự, nên lỗi chủ yếu là **thay đoạn gần bằng đoạn xa hơn**, không phải thiếu đoạn.
+- Khóa cache của runner (`ret:` + agent, kho, cấu hình, phiên bản runner) **không gồm cấu hình backend**: sửa backend rồi chạy lại vẫn đọc kết quả cũ từ cache. Phải dùng store mới.
+- Đề xuất sửa: thêm `SET hnsw.ef_search = 400` vào `connection-init-sql` (application.yml). Thời gian truy vấn tăng khoảng 3,5 ms. Kèm test hồi quy và ghi chú cạnh V5. Chưa sửa, chờ quyết định.
+
+### Sửa `ef_search` và đo lại
+
+- Hai lựa chọn đã đăng ký từ trước:
+  - V5 (TASK-75) chọn `ef_search` 40 trên FiQA với 50 agent mô phỏng.
+  - Lần này đổi thành 400 dựa trên bằng chứng mới ở trên. Đây là **sai lệch có lý do** so với đăng ký V5.
+- Sửa ở `connection-init-sql` thành một câu `set_config` cho cả hai biến (commit `6507cb8`).
+  - Test mới `HnswSessionSettingsTest` kiểm mọi kết nối của pool.
+  - Test lưu đoạn và cách ly tenant trên DB thật vẫn qua: 15 test, 0 lỗi.
+  - Không sửa chú thích trong `V5__…sql` vì Flyway kiểm checksum.
+- Sau khi khởi động lại backend, câu `ae3f55c5…` nhận 13 đoạn, đoạn gần nhất 0,4862, trùng quét chính xác.
+- Số trước khi sửa được giữ để đối chiếu, có hậu tố `efs40`:
+  - cache: `cache/product-eval-efs40-20261227.sqlite`;
+  - kết quả: `results/*-efs40-20261227/`.
+- Cache mới bắt đầu trống, vì khóa cache của runner không gồm `application.yml`.
+- Luật dev đo lại: gần như không đổi (chỉ số ký tự R1 4.744 thành 4.738), vì kho luật chỉ có 1 tài liệu và ít đoạn. Áp lại luật đã đăng ký vẫn **chọn R1**.
+
+### K4 - test luật qua sản phẩm (đợt 5)
+
+Runner H3 (`eval_rag_product.py`), 50 câu test × R0, R1, R3, `gpt-4o-mini`, mỗi câu một hội thoại. Kết quả: [results/k4-test-20261227-160053/](../../../experiments/rag/results/k4-test-20261227-160053/) (`tables.md`, `per_question.csv`, `raw.jsonl`).
+
+Trước khi chạy:
+- Buyer riêng `k3-eval-buyer@conduit.test` (mật khẩu trong `.env`) mua 3 agent luật (giá 0, 600.000 credit mỗi agent). Agent đã qua submit và admin duyệt trên DB local.
+- `h3_preflight.py --live`: 0 mục trượt. Cần đặt `AI_SERVICE_BASE_URL=http://localhost:8001`, vì preflight mặc định gọi cổng 8000.
+- Chạy thử 5 câu × 3 mã: 15 lượt, 0,00066 USD/lượt.
+  - Mọi câu được trả lời có `sources_match = 1`; câu bị từ chối không có nguồn để đối chiếu.
+  - LiteLLM không thử lại ngầm.
+
+| Cấu hình | Context Recall | Context Precision | F1 | Answer Recall | Từ chối nhầm | Negative Rejection (7) | p95 (s) | USD/câu |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| R0 fixed-1000 | 48,0% | 16,3% | 0,382 | 57,4% | 32,6% | 100% | 5,77 | 0,00067 |
+| **R1 structure-500** | 69,3% | 9,6% | 0,447 | 67,9% | 18,6% | 100% | 5,41 | 0,00069 |
+| R3 R1 + tiền tố | 70,3% | 8,9% | 0,423 | 64,0% | 18,6% | 100% | 5,30 | 0,00068 |
+
+Chênh ghép cặp trên 43 câu có đáp án (bootstrap 10.000, seed 42, mô tả):
+
+| Cặp | Context Recall | Answer Recall | F1 |
+|---|---|---|---|
+| R1 - R0 | +0,213 [+0,078; +0,349] | +0,106 [+0,052; +0,169] | +0,065 [+0,025; +0,113] |
+| R3 - R1 | +0,010 [-0,054; +0,085] | -0,040 [-0,086; +0,000] | -0,024 [-0,051; -0,001] |
+
+- Cắt theo cấu trúc điều khoản (R1) tốt hơn rõ so với cắt cố định (R0) ở cả truy hồi lẫn câu trả lời; từ chối nhầm giảm từ 32,6% xuống 18,6%.
+- Tiền tố tiêu đề (R3) không giúp truy hồi luật; F1 hơi giảm. Khớp với dev (R3 - R1 +0,016).
+- 7/7 câu âm được từ chối đúng ở cả ba cấu hình.
+- **Chưa đo:** Citation Accuracy (cần người kiểm 43 câu với văn bản gốc), Faithfulness, Answer Correctness theo nhóm câu. Số ở bảng là chấm tự động của runner, chưa ai kiểm tay.
+- Chi phí: 150 câu trả lời, 0,102 USD thượng nguồn (`usage_logs`), cộng gợi ý câu hỏi khi từ chối và embedding câu hỏi (dưới 0,001 USD).
+- DB có đúng 150 câu trả lời trong 150 hội thoại: **không lượt nào bị gửi trùng**, kể cả qua hai lần bị dừng.
+
+Sự cố khi chạy, đã xử lý:
+1. **Runner dừng ở R3:** `locate()` truyền `metadata_prefix` vào `chunk()` (lỗi đã nêu ở review K6). Sửa trong runner và `MockBackend` (commit `2ff26b6`, thêm `LocateTest`, experiments 116 test qua). Khóa cache không đổi (`code_version` chỉ băm 3 tệp Java), nên 10 lượt đã gửi không bị gửi lại.
+2. **Máy hết bộ nhớ** (WinError 1455) khi chạy chat song song với 3 phép đo dev:
+   - runner dừng lúc mở `docker exec` để đọc chi phí của lượt thứ 39 (đã gửi);
+   - sau đó máy ảo WSL của Docker cũng sập.
+   - Khởi động lại Docker, dữ liệu DB còn nguyên (92.576 đoạn). Chạy lại một mình: 111 lượt mới, lượt 39 được nhận lại từ trạng thái `pending`.
+   - Từ đây chạy **lần lượt**, không song song.
+- Đã xóa hai thư mục kết quả dở (`k4-test`, `k4-test-try5-20261227`); nội dung của chúng nằm trong lần chạy cuối.
+
+### Chi phí đợt 1-5 (ước tính bằng tiktoken và `usage_logs`, chưa đối chiếu log OpenAI)
+
+| Đợt | Lượt | USD |
+|---|---:|---:|
+| 1. Nạp kho K3 (r0, plain, meta × 3 bộ) | 2.511 tệp | 0,201 |
+| 3. Nạp kho luật (4 kho) | 4 tệp | 0,011 |
+| 2 + 4. Truy hồi dev trước khi sửa (efs40) | 7.519 | 0,005 |
+| Chẩn đoán HNSW | 11 embedding | < 0,0001 |
+| Truy hồi dev sau khi sửa (efs400) | ≤ 7.500 | ≤ 0,005 |
+| 5. Chat luật test | 150 + 150 retrieval-test | 0,102 + gợi ý |
+| **Tổng** | | **khoảng 0,33** |

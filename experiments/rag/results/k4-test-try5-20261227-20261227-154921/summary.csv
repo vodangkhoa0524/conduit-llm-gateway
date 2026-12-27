@@ -1,0 +1,4 @@
+dataset,config,n,errors,n_answerable,n_unanswerable,ctx_recall,ctx_recall_n,ctx_precision,ctx_precision_n,pre_recall,pre_recall_n,pre_right_doc,pre_right_doc_n,f1,f1_n,em,em_n,answer_recall,answer_recall_n,gold_in_answer,gold_in_answer_n,false_refusal,negative_rejection,partial_rate,cost_usd_per_q,p95_seconds,sources_mismatch,unlocated_chunks
+luat-dat-dai,R0,5,0,5,0,0.6,5,0.2,5,0.6,5,1.0,5,0.445,5,0.0,5,0.49882,5,0.0,5,0.4,,0.0,0.000657,5.584,0,0
+luat-dat-dai,R1,5,0,5,0,0.8,5,0.07376,5,0.8,5,1.0,5,0.61992,5,0.0,5,0.72604,5,0.0,5,0.0,,0.2,0.000689,3.862,0,0
+luat-dat-dai,R3,5,0,5,0,0.8,5,0.06504,5,0.8,5,1.0,5,0.53818,5,0.0,5,0.59604,5,0.0,5,0.2,,0.0,0.000644,4.845,0,0

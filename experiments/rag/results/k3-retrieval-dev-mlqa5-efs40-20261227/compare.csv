@@ -1,0 +1,7 @@
+dataset,a,b,metric,n,diff,ci_low,ci_high,p,note
+mlqa,R2,R1,pre_recall,4,0.25,0.0,0.75,0.6403359664033597,"mô tả trên dev, không hiệu chỉnh Holm"
+mlqa,R2h,R1,pre_recall,4,0.25,0.0,0.75,0.6403359664033597,"mô tả trên dev, không hiệu chỉnh Holm"
+mlqa,R3,R1,pre_recall,4,0.0,0.0,0.0,1.0,"mô tả trên dev, không hiệu chỉnh Holm"
+mlqa,R4,R2,pre_recall,4,0.0,0.0,0.0,1.0,"mô tả trên dev, không hiệu chỉnh Holm"
+mlqa,R4,R2h,pre_recall,4,0.0,0.0,0.0,1.0,"mô tả trên dev, không hiệu chỉnh Holm"
+mlqa,R1,R0,pre_recall,4,-0.25,-0.75,0.0,0.6403359664033597,"mô tả trên dev, không hiệu chỉnh Holm"

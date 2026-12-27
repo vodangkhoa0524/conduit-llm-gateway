@@ -1,0 +1,23 @@
+{
+ "mode": "real",
+ "timestamp": "20261227-143951",
+ "datasets": [
+  "mlqa"
+ ],
+ "configs": [
+  "R0",
+  "R1",
+  "R2",
+  "R2h",
+  "R3",
+  "R4",
+  "S1000"
+ ],
+ "max_q": 5,
+ "split": "dev",
+ "stopped": null,
+ "rows": 30,
+ "retrieval_calls": 30,
+ "embedding_usd_est": 1.8480000000000003e-05,
+ "code_version": "1960dd711e0b271c8dcb19d192d3752bc2692c3ee4c5bf43a29c26ecd60301cc"
+}

@@ -1,0 +1,8 @@
+dataset,config,n,answerable,errors,pre_recall,post_recall,pre_precision,post_precision,pre_right_doc,pre_n_chunks,pre_chars,missing_evidence,gated_answerable,gated_unanswerable,unlocated_chunks,recall_not_computed
+luat-dat-dai,R0,32,32,0,0.5089,0.5089,0.1813,0.1813,1.0,5.0,4940.375,12,0,0,0,0
+luat-dat-dai,R1,32,32,0,0.588,0.588,0.1095,0.1095,1.0,12.8438,4743.6562,8,0,0,0,0
+luat-dat-dai,R2,32,32,0,0.7495,0.7495,0.1327,0.1327,1.0,12.2812,4794.25,2,0,0,0,0
+luat-dat-dai,R2h,32,32,0,0.7755,0.7755,0.1354,0.1354,1.0,12.2812,4784.4375,2,0,0,0,0
+luat-dat-dai,R3,32,32,0,0.6036,0.6036,0.1101,0.1101,1.0,14.3438,4762.125,8,0,0,0,0
+luat-dat-dai,R4,32,32,0,0.7912,0.7912,0.1345,0.1345,1.0,12.875,4801.3438,3,0,0,0,0
+luat-dat-dai,S1000,32,32,0,0.562,0.562,0.1655,0.1655,1.0,6.0938,4519.8125,11,0,0,0,0

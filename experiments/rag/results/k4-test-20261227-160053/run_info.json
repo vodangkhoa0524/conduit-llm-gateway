@@ -1,0 +1,418 @@
+{
+  "mode": "real",
+  "timestamp": "20261227-160053",
+  "manifest": {
+    "api": "http://localhost:8081/api",
+    "model": "gpt-4o-mini",
+    "datasets": {
+      "luat-dat-dai": {
+        "data": [
+          "data/prepared-k4/luat-dat-dai/test"
+        ],
+        "files": {
+          "Luật Đất đai 47-2026-QH16.txt": "luat-dat-dai-47-2026-qh16"
+        },
+        "agents": {
+          "R0": "b3da7bb3-5de1-4ccb-94c8-4d53ed27972c",
+          "R1": "4c7a757a-ede5-40c9-aff4-c124ab65d8c3",
+          "R2": "4c7a757a-ede5-40c9-aff4-c124ab65d8c3",
+          "R2h": "4c7a757a-ede5-40c9-aff4-c124ab65d8c3",
+          "R3": "4d2bbfb3-e143-4aad-8fa8-457bbc27cbd2",
+          "R4": "4d2bbfb3-e143-4aad-8fa8-457bbc27cbd2",
+          "S1000": "6128e767-1a53-4ab0-a78b-f3dadd7235d7"
+        }
+      }
+    },
+    "rag_config": {
+      "R0": {
+        "kb_type": "vector",
+        "chunking": {
+          "method": "fixed",
+          "params": {
+            "chunk_size": 1000,
+            "overlap": 0
+          }
+        },
+        "top_k": 5,
+        "pipeline": [
+          {
+            "step": "detect_language",
+            "enabled": false
+          },
+          {
+            "step": "rewrite_query",
+            "enabled": false
+          },
+          {
+            "step": "recall_memory",
+            "enabled": false
+          },
+          {
+            "step": "retrieve",
+            "enabled": true,
+            "params": {
+              "context_chars": 5000
+            }
+          },
+          {
+            "step": "filter_relevance",
+            "enabled": true,
+            "params": {
+              "max_distance": 0.67,
+              "gate_only": true
+            }
+          },
+          {
+            "step": "build_context",
+            "enabled": true
+          },
+          {
+            "step": "web_search",
+            "enabled": true
+          },
+          {
+            "step": "call_llm",
+            "enabled": true
+          }
+        ]
+      },
+      "R1": {
+        "kb_type": "vector",
+        "chunking": {
+          "method": "structure",
+          "params": {
+            "chunk_size": 500,
+            "overlap": 0,
+            "min_size": 200
+          }
+        },
+        "top_k": 5,
+        "pipeline": [
+          {
+            "step": "detect_language",
+            "enabled": false
+          },
+          {
+            "step": "rewrite_query",
+            "enabled": false
+          },
+          {
+            "step": "recall_memory",
+            "enabled": false
+          },
+          {
+            "step": "retrieve",
+            "enabled": true,
+            "params": {
+              "context_chars": 5000
+            }
+          },
+          {
+            "step": "filter_relevance",
+            "enabled": true,
+            "params": {
+              "max_distance": 0.67,
+              "gate_only": true
+            }
+          },
+          {
+            "step": "build_context",
+            "enabled": true
+          },
+          {
+            "step": "web_search",
+            "enabled": true
+          },
+          {
+            "step": "call_llm",
+            "enabled": true
+          }
+        ]
+      },
+      "R2": {
+        "kb_type": "vector",
+        "chunking": {
+          "method": "structure",
+          "params": {
+            "chunk_size": 500,
+            "overlap": 0,
+            "min_size": 200
+          }
+        },
+        "top_k": 5,
+        "pipeline": [
+          {
+            "step": "detect_language",
+            "enabled": false
+          },
+          {
+            "step": "rewrite_query",
+            "enabled": false
+          },
+          {
+            "step": "recall_memory",
+            "enabled": false
+          },
+          {
+            "step": "retrieve",
+            "enabled": true,
+            "params": {
+              "context_chars": 5000,
+              "bm25": true
+            }
+          },
+          {
+            "step": "filter_relevance",
+            "enabled": true,
+            "params": {
+              "max_distance": 0.67,
+              "gate_only": true
+            }
+          },
+          {
+            "step": "build_context",
+            "enabled": true
+          },
+          {
+            "step": "web_search",
+            "enabled": true
+          },
+          {
+            "step": "call_llm",
+            "enabled": true
+          }
+        ]
+      },
+      "R2h": {
+        "kb_type": "vector",
+        "chunking": {
+          "method": "structure",
+          "params": {
+            "chunk_size": 500,
+            "overlap": 0,
+            "min_size": 200
+          }
+        },
+        "top_k": 5,
+        "pipeline": [
+          {
+            "step": "detect_language",
+            "enabled": false
+          },
+          {
+            "step": "rewrite_query",
+            "enabled": false
+          },
+          {
+            "step": "recall_memory",
+            "enabled": false
+          },
+          {
+            "step": "retrieve",
+            "enabled": true,
+            "params": {
+              "context_chars": 5000,
+              "bm25": true,
+              "bm25_metadata": true
+            }
+          },
+          {
+            "step": "filter_relevance",
+            "enabled": true,
+            "params": {
+              "max_distance": 0.67,
+              "gate_only": true
+            }
+          },
+          {
+            "step": "build_context",
+            "enabled": true
+          },
+          {
+            "step": "web_search",
+            "enabled": true
+          },
+          {
+            "step": "call_llm",
+            "enabled": true
+          }
+        ]
+      },
+      "R3": {
+        "kb_type": "vector",
+        "chunking": {
+          "method": "structure",
+          "params": {
+            "chunk_size": 500,
+            "overlap": 0,
+            "min_size": 200,
+            "metadata_prefix": true
+          }
+        },
+        "top_k": 5,
+        "pipeline": [
+          {
+            "step": "detect_language",
+            "enabled": false
+          },
+          {
+            "step": "rewrite_query",
+            "enabled": false
+          },
+          {
+            "step": "recall_memory",
+            "enabled": false
+          },
+          {
+            "step": "retrieve",
+            "enabled": true,
+            "params": {
+              "context_chars": 5000
+            }
+          },
+          {
+            "step": "filter_relevance",
+            "enabled": true,
+            "params": {
+              "max_distance": 0.67,
+              "gate_only": true
+            }
+          },
+          {
+            "step": "build_context",
+            "enabled": true
+          },
+          {
+            "step": "web_search",
+            "enabled": true
+          },
+          {
+            "step": "call_llm",
+            "enabled": true
+          }
+        ]
+      },
+      "R4": {
+        "kb_type": "vector",
+        "chunking": {
+          "method": "structure",
+          "params": {
+            "chunk_size": 500,
+            "overlap": 0,
+            "min_size": 200,
+            "metadata_prefix": true
+          }
+        },
+        "top_k": 5,
+        "pipeline": [
+          {
+            "step": "detect_language",
+            "enabled": false
+          },
+          {
+            "step": "rewrite_query",
+            "enabled": false
+          },
+          {
+            "step": "recall_memory",
+            "enabled": false
+          },
+          {
+            "step": "retrieve",
+            "enabled": true,
+            "params": {
+              "context_chars": 5000,
+              "bm25": true,
+              "bm25_metadata": true
+            }
+          },
+          {
+            "step": "filter_relevance",
+            "enabled": true,
+            "params": {
+              "max_distance": 0.67,
+              "gate_only": true
+            }
+          },
+          {
+            "step": "build_context",
+            "enabled": true
+          },
+          {
+            "step": "web_search",
+            "enabled": true
+          },
+          {
+            "step": "call_llm",
+            "enabled": true
+          }
+        ]
+      },
+      "S1000": {
+        "kb_type": "vector",
+        "chunking": {
+          "method": "structure",
+          "params": {
+            "chunk_size": 1000,
+            "overlap": 0,
+            "min_size": 200
+          }
+        },
+        "top_k": 5,
+        "pipeline": [
+          {
+            "step": "detect_language",
+            "enabled": false
+          },
+          {
+            "step": "rewrite_query",
+            "enabled": false
+          },
+          {
+            "step": "recall_memory",
+            "enabled": false
+          },
+          {
+            "step": "retrieve",
+            "enabled": true,
+            "params": {
+              "context_chars": 5000
+            }
+          },
+          {
+            "step": "filter_relevance",
+            "enabled": true,
+            "params": {
+              "max_distance": 0.67,
+              "gate_only": true
+            }
+          },
+          {
+            "step": "build_context",
+            "enabled": true
+          },
+          {
+            "step": "web_search",
+            "enabled": true
+          },
+          {
+            "step": "call_llm",
+            "enabled": true
+          }
+        ]
+      }
+    }
+  },
+  "datasets": [
+    "luat-dat-dai"
+  ],
+  "configs": [
+    "R0",
+    "R1",
+    "R3"
+  ],
+  "code_version": "1960dd711e0b271c8dcb19d192d3752bc2692c3ee4c5bf43a29c26ecd60301cc",
+  "chat_calls": 111,
+  "usd_estimate": 0.0835,
+  "stopped": null
+}
