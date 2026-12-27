@@ -758,3 +758,31 @@ Gợi ý tự động (chưa ai kiểm):
 ### Cần bàn cùng nhau
 - Citation Accuracy chấm theo **câu trả lời** (dẫn đúng điều) hay theo **nguồn** (đoạn có chứa căn cứ)? Đăng ký trước (tasks.md mục 4) ghi "đúng **và đủ** điều/khoản hỗ trợ kết luận" nhưng không nói rõ là ở câu trả lời hay ở nguồn. Cần chốt **trước khi** chấm. Nếu chấm theo câu trả lời, báo cáo phải nói rõ prompt hiện không yêu cầu nêu số điều.
 - Ai chấm: cần người đọc văn bản luật gốc, không dùng LLM.
+
+## 27/12 - K4: bảng kiểm tay đáp án chuẩn và kiểm cách cắt văn bản luật (không tốn phí)
+
+| Việc | Kết quả | File | Hùng cần làm |
+|---|---|---|---|
+| Bảng kiểm đáp án | 43 câu test có đáp án. Mỗi dòng có câu hỏi, căn cứ, đáp án, ý bắt buộc, lỗi nghiêm trọng và **nguyên văn đoạn luật** của căn cứ, cắt theo `evidence`, kèm tên điều. Không có câu trả lời của hệ thống, để người kiểm không bị dẫn dắt | [k4_answer_sheet.py](../../../experiments/rag/k4_answer_sheet.py), [answer_review.csv](../../../experiments/rag/results/k4-answer-check-test/answer_review.csv) | Kiểm cột `dap_an_dung`, `can_cu_dung` |
+| Kiểm cách cắt luật | structure-500 không có đoạn nào chứa hai điều, nhưng có mảnh vụn (bên dưới) | - | - |
+
+Bảng kiểm:
+- Ký hiệu: `dap_an_dung`, `can_cu_dung` = 1 (đúng), 0 (sai), ? (chưa chắc). Ghi nội dung sửa vào `sua_dap_an`, `sua_can_cu`. `--summary` đếm và liệt kê câu cần sửa. Script không ghi đè bảng đã có. 3 test.
+- Dòng xếp theo `trung_tu` (tỷ lệ từ của đáp án có trong đoạn căn cứ) tăng dần. Có 4/43 câu dưới 60%: LDD-021, 033, 023, 061.
+  - Log 26/12 ghi 21 câu. Số đó đo **trước** khi sửa lệch offset 16 ký tự, có thể đoạn căn cứ lúc đó bị cắt sai. Chưa kiểm lại, dùng số mới.
+- Cột `canh_bao` còn đánh dấu 8 câu phụ thuộc thời điểm (`future_case_from_snapshot`, `dated_case`) và 1 câu có đáp án nhắc điều ngoài căn cứ (LDD-081).
+
+**Phát hiện quan trọng: đáp án chuẩn LDD-003 sai.**
+- Đáp án ghi ba nhóm đất là "nông nghiệp, phi nông nghiệp và **chưa sử dụng**". Điều 9 Luật 47/2026 ghi nhóm thứ ba là "**Nhóm đất dự trữ phát triển**". "Đất chưa sử dụng" có vẻ lấy từ luật cũ.
+- Câu này vẫn trùng từ 87% với đoạn căn cứ. **Độ trùng từ không bắt được đáp án sai**, nên phải đọc đủ 43 câu, không chỉ các câu trùng thấp.
+- Trên bảng test, R1 trả lời "hai nhóm" (cũng sai, dù đã lấy đủ Điều 9) nhưng vẫn được Answer Recall 0,37 do trùng chữ với một đáp án sai.
+- Hệ quả: số K4 hiện tại **chưa dùng để kết luận** được cho tới khi kiểm xong đáp án. Sửa đáp án thì chấm lại offline từ `raw.jsonl`, không phải gọi lại API.
+
+**Cách cắt văn bản luật (structure-500, 696 đoạn)**
+- Tách theo Phần > Chương > Mục > Điều. Tên chương nhiều dòng IN HOA được nối vào tiêu đề. Không đoạn nào chứa hai điều. 13/112 điều nằm gọn trong một đoạn. Điều dài bị cắt nhỏ bên trong điều, nhiều nhất Điều 110 với 38 đoạn.
+- Khoản và điểm **không** là ranh giới đoạn. Điều dài hơn 500 ký tự được cắt theo dấu xuống dòng, rồi dấu ". ", rồi dấu cách.
+- **Điểm yếu:** 29/696 đoạn là mảnh vụn dưới 30 ký tự (tổng 236 ký tự), ví dụ "8.", "2.", "cho cả thời gian thuê.".
+  - Nguyên nhân: khoản dài hơn 500 ký tự bị cắt ở ". ", nên số khoản "8. " tách khỏi nội dung, và đuôi câu đứng riêng.
+  - Ngoài ra 42 đoạn bắt đầu giữa câu.
+  - Ảnh hưởng tới bảng test: **không đoạn vụn nào vào prompt** ở cả 50 câu R1. Nhưng đoạn nội dung mất số khoản, nên khó dẫn "khoản 8 Điều 27".
+  - Hướng sửa sau, cần nạp lại và đo lại: coi đầu khoản ("1.", "a)") là dấu tách ưu tiên, và gộp mảnh dưới `min_size` vào đoạn liền kề trong cùng điều. Không sửa bây giờ vì bảng test đã chạy với chunker hiện tại.
