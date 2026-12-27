@@ -292,6 +292,7 @@ class MockBackend:
         chunking = self.configs[agent_id]["chunking"]
         params = dict(chunking["params"])
         params["size"] = params.pop("chunk_size")
+        params.pop("metadata_prefix", None)      # như locate: tiền tố không đổi ranh giới đoạn
         words = set(e.normalize_answer(question).split())
         items = []
         for doc_id, text in self.data[ds]["docs"].items():
@@ -417,6 +418,9 @@ def locate(hit: dict, mapping: dict, chunks: dict, docs: dict, config: dict, cac
     if doc_id not in cache:
         params = dict(config["chunking"]["params"])
         params["size"] = params.pop("chunk_size")
+        # K2b: tiền tố chỉ vào embedding/BM25, API trả chunk_text gốc, ranh giới đoạn như kho không tiền tố
+        # (review K6 26/12: trước đây R3/R4 ném ValueError ở đây).
+        params.pop("metadata_prefix", None)
         cache[doc_id] = chunk(docs[doc_id], config["chunking"]["method"], params)
     i, text = hit["chunk_index"], hit["text"]
     if i is not None and 0 <= i < len(cache[doc_id]) and cache[doc_id][i].text == text:

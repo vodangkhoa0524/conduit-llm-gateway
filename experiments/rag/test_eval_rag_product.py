@@ -111,6 +111,20 @@ class SseTest(unittest.TestCase):
                 p.parse_sse(raw)
 
 
+class LocateTest(unittest.TestCase):
+    def test_prefixed_index_is_located_like_the_plain_one(self):
+        """Review K6 26/12: R3/R4 có metadata_prefix trong chunking.params; locate từng ném ValueError."""
+        doc = "# Fees\n\n" + "Tuition is ten million per term. " * 40
+        plain = p.default_rag_config("R1")
+        prefixed = json.loads(json.dumps(plain))
+        prefixed["chunking"]["params"]["metadata_prefix"] = True
+        first = p.chunk(doc, "structure", {"size": 500, "overlap": 0, "min_size": 200})[1]
+        hit = {"source_file": "d1.md", "chunk_index": 1, "text": first.text}
+        want = p.locate(hit, {"d1.md": "d1"}, {}, {"d1": doc}, plain, {})
+        self.assertIsNotNone(want)
+        self.assertEqual(p.locate(hit, {"d1.md": "d1"}, {}, {"d1": doc}, prefixed, {}), want)
+
+
 class RunnerTest(Fixture):
     def test_mock_run_scores_each_config_and_saves_the_retrieved_chunks(self):
         stopped, rows, guard = self.run_mock(self.backend(), p.Store(":memory:"))
