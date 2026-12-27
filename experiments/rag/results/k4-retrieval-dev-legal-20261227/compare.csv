@@ -1,0 +1,10 @@
+dataset,a,b,metric,n,diff,ci_low,ci_high,p,note
+luat-dat-dai,R2,R1,pre_recall,32,0.16145937500000002,0.052084374999999995,0.286465625,0.0029997000299970002,"mô tả trên dev, không hiệu chỉnh Holm"
+luat-dat-dai,R2h,R1,pre_recall,32,0.187503125,0.072915625,0.317715625,0.000999900009999,"mô tả trên dev, không hiệu chỉnh Holm"
+luat-dat-dai,R3,R1,pre_recall,32,0.015625,-0.09895937499999999,0.1302125,0.7883211678832117,"mô tả trên dev, không hiệu chỉnh Holm"
+luat-dat-dai,R4,R2,pre_recall,32,0.041671875,-0.010409375,0.09896875,0.09019098090190981,"mô tả trên dev, không hiệu chỉnh Holm"
+luat-dat-dai,R4,R2h,pre_recall,32,0.015628125,-0.08333125,0.114584375,0.7113288671132887,"mô tả trên dev, không hiệu chỉnh Holm"
+luat-dat-dai,R1,R0,pre_recall,32,0.07916562499999999,-0.05990000000000001,0.220834453125,0.266973302669733,"mô tả trên dev, không hiệu chỉnh Holm"
+luat-dat-dai,S1000,R1,pre_recall,32,-0.026037500000000005,-0.140625,0.08333750000000001,0.6899310068993101,"mô tả trên dev, không hiệu chỉnh Holm"
+luat-dat-dai,RL,R1,pre_recall,32,0.015624999999999998,-0.052087499999999995,0.0989625,0.7937206279372063,"mô tả trên dev, không hiệu chỉnh Holm"
+luat-dat-dai,RL2,R2,pre_recall,32,-0.005209375000000002,-0.098959375,0.093746875,0.9399060093990601,"mô tả trên dev, không hiệu chỉnh Holm"

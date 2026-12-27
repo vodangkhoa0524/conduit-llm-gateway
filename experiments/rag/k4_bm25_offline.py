@@ -37,6 +37,9 @@ CONFIGS = {
     "structure-300": ("structure", params_for("structure", 300)),
     "structure-500": ("structure", params_for("structure", 500)),     # R1
     "structure-1000": ("structure", params_for("structure", 1000)),
+    # 27/12: cắt tới khoản, điểm (chunker `legal`), đo sau khi đã chạy test K4 -> chỉ là đề xuất, chọn trên dev.
+    "legal-500": ("legal", {"size": 500, "overlap": 0, "min_size": 200}),
+    "legal-1000": ("legal", {"size": 1000, "overlap": 0, "min_size": 200}),
 }
 BASELINE = ("structure-500", False)
 

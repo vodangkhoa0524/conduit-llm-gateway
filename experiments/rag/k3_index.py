@@ -8,6 +8,8 @@ Chỉ mục (kho) và mã cấu hình dùng chung kho (đổi cấu hình truy h
   meta  như plain + metadata_prefix                   -> R3 (vector), R4 (vector + BM25 trên tiền tố)
   s1000 structure-1000 (overlap 0, min_size 200)      -> S1000 (vector). Ứng viên cấu hình luật K4 (đăng ký trước
                                                           27/12, log-khoa.md); runner không có mã này.
+  legal cắt tới khoản, điểm (chunker `legal`, 500)    -> RL (vector), RL2 (vector + BM25). Thêm 27/12 SAU khi đã chạy
+                                                          test K4 (Hùng duyệt): chỉ đo trên dev, là đề xuất cải tiến.
 
 R5 của runner = cấu hình chọn trên dev: --r5 <bộ>=<mã> ghi agent và rag_config của mã đó vào R5 của manifest
 (vd. K4: --split test --r5 luat-dat-dai=S1000). Chạy lại real trên kho đã ready không nạp gì, chỉ ghi manifest.
@@ -50,9 +52,10 @@ INDEXES = {
     "plain": {"method": "structure", "params": dict(STRUCTURE), "codes": ("R1", "R2", "R2h")},
     "meta": {"method": "structure", "params": {**STRUCTURE, "metadata_prefix": True}, "codes": ("R3", "R4")},
     "s1000": {"method": "structure", "params": {**STRUCTURE, "chunk_size": 1000}, "codes": ("S1000",)},
+    "legal": {"method": "legal", "params": dict(STRUCTURE), "codes": ("RL", "RL2")},
 }
-# Chỉ mục đo trên dev theo bộ (đăng ký trước 27/12): K1 không có s1000.
-EVAL_INDEXES = {**{d: ("r0", "plain", "meta") for d in K1_DATASETS}, LAW: ("r0", "plain", "meta", "s1000")}
+# Chỉ mục đo trên dev theo bộ (đăng ký trước 27/12): K1 không có s1000. "legal" thêm sau test K4 (27/12).
+EVAL_INDEXES = {**{d: ("r0", "plain", "meta") for d in K1_DATASETS}, LAW: ("r0", "plain", "meta", "s1000", "legal")}
 CONTEXT_CHARS, THRESHOLD = 5000, 0.67
 QUESTION_MODE = {"qasper": "title+question"}
 
@@ -98,6 +101,8 @@ def code_configs() -> dict:
         "R3": rag_config("meta"),
         "R4": rag_config("meta", bm25=True, bm25_metadata=True),
         "S1000": rag_config("s1000"),
+        "RL": rag_config("legal"),
+        "RL2": rag_config("legal", bm25=True),
     }
 
 

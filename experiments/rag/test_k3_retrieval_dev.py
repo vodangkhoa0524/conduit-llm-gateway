@@ -39,7 +39,7 @@ class Fixture(unittest.TestCase):
         with open(self.dir / "questions.jsonl", "w", encoding="utf-8") as fh:
             fh.writelines(json.dumps(q) + "\n" for q in questions)
         agents = {("mlqa", "r0"): "a-r0", ("mlqa", "plain"): "a-plain", ("mlqa", "meta"): "a-meta",
-                  ("mlqa", "s1000"): "a-s1000"}
+                  ("mlqa", "s1000"): "a-s1000", ("mlqa", "legal"): "a-legal"}
         self.manifest = k3_index.manifest("http://mock/api", agents, {"mlqa": {"d1.md": "d1", "d2.md": "d2"}},
                                           list(k3_index.INDEXES), "dev")
         self.manifest["datasets"]["mlqa"]["data"] = [str(self.dir)]
@@ -75,13 +75,13 @@ class CallGuardTest(unittest.TestCase):
 class CountTest(Fixture):
     def test_upper_bound_is_two_calls_per_question_and_code(self):
         out = k.count(self.manifest, ["mlqa"], list(k.CODES), None)
-        self.assertEqual(out["by_dataset"]["mlqa"], {"questions": 4, "codes": 7, "retrieval_tests_max": 2 * 4 * 7})
+        self.assertEqual(out["by_dataset"]["mlqa"], {"questions": 4, "codes": 9, "retrieval_tests_max": 2 * 4 * 9})
         self.assertEqual(out["too_long"], 0)                  # 2.000 ký tự của backend, không phải 500 của runner
         self.assertGreater(out["usd_max"], 0)
 
     def test_codes_without_an_index_are_skipped(self):
         del self.manifest["datasets"]["mlqa"]["agents"]["R0"]
-        self.assertEqual(k.count(self.manifest, ["mlqa"], list(k.CODES), None)["by_dataset"]["mlqa"]["codes"], 6)
+        self.assertEqual(k.count(self.manifest, ["mlqa"], list(k.CODES), None)["by_dataset"]["mlqa"]["codes"], len(k.CODES) - 1)
 
 
 class MeasureTest(Fixture):

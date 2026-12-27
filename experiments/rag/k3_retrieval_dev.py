@@ -41,9 +41,10 @@ import eval_rag_product as p
 import k3_index
 import rag_stats
 
-CODES = ("R0", "R1", "R2", "R2h", "R3", "R4", "S1000")
+CODES = ("R0", "R1", "R2", "R2h", "R3", "R4", "S1000", "RL", "RL2")
 # So sánh mô tả trên dev (không phải kiểm định chính; kiểm định chính là của bảng test, tasks.md mục 3).
-PAIRS = (("R2", "R1"), ("R2h", "R1"), ("R3", "R1"), ("R4", "R2"), ("R4", "R2h"), ("R1", "R0"), ("S1000", "R1"))
+PAIRS = (("R2", "R1"), ("R2h", "R1"), ("R3", "R1"), ("R4", "R2"), ("R4", "R2h"), ("R1", "R0"), ("S1000", "R1"),
+         ("RL", "R1"), ("RL2", "R2"))       # RL/RL2: cắt tới khoản, điểm (kho legal, chỉ luật, thêm 27/12)
 BACKEND_MAX_QUESTION_CHARS = 2000            # RetrievalTestRequest.MAX_QUESTION_CHARS
 PRICE_PER_TOKEN = k3_index.PRICE_PER_TOKEN
 

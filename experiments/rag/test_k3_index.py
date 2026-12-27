@@ -70,6 +70,15 @@ class LawTest(unittest.TestCase):
         self.assertEqual(k.index_of("S1000"), "s1000")
         self.assertNotIn("s1000", k.EVAL_INDEXES["mlqa"])
 
+    def test_legal_index_cuts_to_clauses_and_is_only_for_the_law(self):
+        c = k.code_configs()
+        self.assertEqual(c["RL"]["chunking"], {"method": "legal",
+                                               "params": {"chunk_size": 500, "overlap": 0, "min_size": 200}})
+        self.assertEqual(step(c["RL2"], "retrieve")["params"], {"context_chars": 5000, "bm25": True})
+        self.assertEqual((k.index_of("RL"), k.index_of("RL2")), ("legal", "legal"))
+        self.assertIn("legal", k.EVAL_INDEXES[k.LAW])
+        self.assertNotIn("legal", k.EVAL_INDEXES["qasper"])
+
     def test_runner_does_not_mix_the_500_and_1000_indexes(self):
         docs, spec = {"1": "text"}, {"files": {"1.txt": "1"}}
 
