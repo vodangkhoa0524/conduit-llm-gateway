@@ -926,3 +926,32 @@ Lượt truy hồi mới:
 - tổng **5.921 lượt**, chỉ embedding câu hỏi, dưới 0,005 USD theo dự toán.
 
 Không có lượt LLM.
+
+## 27/12 - K3: đối chiếu giao diện với backend; K4: ứng viên ví dụ
+
+### Đối chiếu retrieval-test kiểu giao diện với kết quả runner (K3)
+
+- Không có trình duyệt, nên đối chiếu ở mức request:
+  - Form "Test retrieval" (`rag-config-form.tsx`) gửi `POST /agents/{id}/rag-config/retrieval-test` với `{question}`, chỉ thêm `top_k` khi người dùng ghi đè. Runner gửi đúng body này.
+  - Tôi gọi lại đúng request đó cho 5 agent kho luật (R0, plain, meta, s1000, legal) × 5 câu dev đầu, trên cấu hình đang lưu, không đổi cấu hình. Sau đó so với kết quả runner đã ghi trong cache.
+  - Script: `scratchpad/ui_vs_backend.py`, không commit. 50 lượt truy hồi, khoảng 0,00003 USD.
+- Kết quả:
+  - Cả 25 cặp đều có bản ghi của runner, tức cấu hình đang lưu đúng là cấu hình đã đo.
+  - Khoảng cách cosine lệch tối đa 0,0012, do embedding của OpenAI không cho ra đúng từng bit mỗi lần gọi.
+  - Lệch này có khi đổi thứ tự hai đoạn sát nhau, hoặc thay đoạn ở hạng cuối sát ngân sách ký tự. Lần chạy 2 có 1/25 câu đổi 1 đoạn (R0, LDD-007, hạng 5). Lần chạy 1 có 3/25 câu đổi 1 đoạn.
+- **Kết luận:** giao diện và runner gọi cùng một đường, cho cùng kết quả trong mức nhiễu của embedding. Phần nhìn bằng mắt (thứ hạng, tiêu đề, cosine hiện đúng) kiểm khi tập demo.
+
+### Ứng viên ví dụ K4
+
+- [k4-vi-du-ung-vien.md](k4-vi-du-ung-vien.md): 8 câu từ test 50 câu, mỗi câu có bảng R0/R1/R3 (trạng thái, hạng bằng chứng, câu trả lời) và nhận xét lỗi nằm ở dữ liệu, cắt, truy hồi hay sinh.
+- Đề xuất 5 câu:
+  - LDD-005: thành công nhờ cắt cấu trúc;
+  - LDD-048: tiêu đề giúp, R3 so với R1;
+  - LDD-025: điểm tách khỏi khoản;
+  - LDD-089: có căn cứ vẫn từ chối;
+  - LDD-031: khác từ ngữ, mọi cấu hình đều trượt.
+  - Dự phòng: LDD-004, LDD-003, LDD-111.
+- Hai điểm đã kiểm lại bằng chuỗi trong ngữ cảnh:
+  - LDD-003 R1 có đủ "3. Nhóm đất dự trữ phát triển" (cùng đoạn với khoản 2, hạng 5) mà vẫn trả lời "hai nhóm". Đây là lỗi sinh, không phải truy hồi.
+  - LDD-004 R0: đoạn 0 kết thúc đúng ở "1. Bồi", nên định nghĩa bị cắt đứt.
+- Người kiểm vẫn phải đối chiếu văn bản gốc và chọn câu cuối cùng.
