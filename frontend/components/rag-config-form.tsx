@@ -188,7 +188,7 @@ export function RagConfigForm({ agentId, token }: RagConfigFormProps) {
           <select className="select" value={method} onChange={(e) => setMethod(e.target.value as ChunkingMethod)}>
             {CHUNKING_METHODS.map((m) => (
               <option key={m} value={m}>
-                {m === "structure" ? "structure (recommended)" : m}
+                {m === "structure" ? "structure (recommended)" : m === "legal" ? "legal (article, clause, point)" : m}
               </option>
             ))}
           </select>
@@ -231,6 +231,15 @@ export function RagConfigForm({ agentId, token }: RagConfigFormProps) {
           uploaded after saving, re-upload to change existing files; vector and hybrid only)
         </span>
       </label>
+
+      {method === "legal" && (
+        <div className="faint" style={{ fontSize: "var(--t-1)" }}>
+          Legal: for Vietnamese legal texts. Cuts at Chapter/Section/Article like structure, then inside each article at
+          clauses (&quot;1.&quot;) and points (&quot;a)&quot;): a clause that fits the chunk size is never split, and a chunk
+          holding only points of a clause carries that clause&apos;s lead sentence in its heading. Documents without
+          articles are cut exactly like structure.
+        </div>
+      )}
 
       {method === "auto" && (
         <div className="faint" style={{ fontSize: "var(--t-1)" }}>

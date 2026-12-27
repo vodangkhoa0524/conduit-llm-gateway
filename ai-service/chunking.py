@@ -28,7 +28,7 @@ class Chunk:
     index: int
     start_char: int  # vị trí bắt đầu trong văn bản đã normalize
     end_char: int  # vị trí kết thúc, không tính (giống slice Python)
-    method: str  # "fixed" | "recursive" | "semantic" | "structure"
+    method: str  # "fixed" | "recursive" | "semantic" | "structure" | "legal"
     metadata: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
@@ -572,6 +572,249 @@ def chunk_structure(
 
 
 # ---------------------------------------------------------------------------------------------
+# 5. Cắt theo điều, khoản, điểm (văn bản pháp luật Việt Nam)
+# ---------------------------------------------------------------------------------------------
+
+# Đầu khoản "1. ..." và đầu điểm "a) ..." ở đầu dòng. Chữ cái điểm theo bảng chữ Việt (không f, j, w, z; có đ).
+_CLAUSE = re.compile(r"(\d{1,3})\. ")
+_POINT = re.compile(r"([a-zđ])\) ")
+_POINT_ORDER = "abcdđeghiklmnopqrstuvxy"
+# Nhãn khoản trong heading_path: câu dẫn của khoản cắt ở độ dài này (đủ mang chủ thể/điều kiện, không quá dài).
+_CLAUSE_LEAD_CHARS = 200
+
+
+@dataclass
+class _Unit:
+    start: int
+    end: int
+    article: int  # chỉ số mục (_Section) chứa đơn vị
+    clause: int | None = None  # số khoản; None = phần đầu điều hoặc mục không phải điều
+    point: str | None = None  # chữ điểm nếu khoản bị tách theo điểm
+    lead: tuple[int, int] | None = None  # câu dẫn của khoản (từ đầu khoản tới điểm đầu tiên)
+
+
+def _is_article(sec: _Section) -> bool:
+    return bool(sec.path) and sec.path[-1].lower().startswith("điều ")
+
+
+def _line_starts(text: str, start: int, end: int) -> list[int]:
+    out, pos = [], start
+    while pos < end:
+        out.append(pos)
+        nl = text.find("\n", pos, end)
+        if nl == -1:
+            break
+        pos = nl + 1
+    return out
+
+
+def _numbered_lines(text: str, starts: list[int], pattern: re.Pattern, order) -> list[tuple[int, str]]:
+    """Dòng bắt đầu bằng số khoản / chữ điểm, CHỈ nhận khi đúng thứ tự (1, 2, 3 / a, b, c...). Nhờ vậy năm
+    ("2026. ...") hay khoản trích dẫn trong ngoặc của luật sửa đổi bắt đầu lại từ 1 không bị nhận nhầm."""
+    out: list[tuple[int, str]] = []
+    for pos in starts:
+        m = pattern.match(text, pos)
+        if not m:
+            continue
+        label = m.group(1)
+        if order(out[-1][1] if out else None, label):
+            out.append((pos, label))
+    return out
+
+
+def _next_clause(prev: str | None, label: str) -> bool:
+    return int(label) == (int(prev) + 1 if prev else 1)
+
+
+def _next_point(prev: str | None, label: str) -> bool:
+    i = _POINT_ORDER.find(label)
+    return i == (_POINT_ORDER.find(prev) + 1 if prev else 0)
+
+
+def _legal_units(text: str, sections: list[_Section], size: int) -> list[_Unit]:
+    """Đơn vị nhỏ nhất KHÔNG được cắt ngang (trừ khi tự nó dài hơn size):
+    - mục không phải điều (phần mở đầu, chương chỉ có tiêu đề...): cả mục;
+    - điều: phần đầu (tiêu đề + đoạn dẫn trước khoản 1), rồi từng khoản;
+    - khoản dài hơn size: câu dẫn của khoản, rồi từng điểm."""
+    units: list[_Unit] = []
+    for idx, sec in enumerate(sections):
+        if not _is_article(sec):
+            units.append(_Unit(sec.start, sec.end, idx))
+            continue
+        clauses = _numbered_lines(text, _line_starts(text, sec.body_start, sec.end), _CLAUSE, _next_clause)
+        bounds = [c[0] for c in clauses] + [sec.end]
+        head_end = bounds[0]
+        if _span_length(text, sec.start, head_end) > 0:
+            units.append(_Unit(sec.start, head_end, idx))
+        for (c_start, label), c_end in zip(clauses, bounds[1:]):
+            number = int(label)
+            points = _numbered_lines(text, _line_starts(text, c_start, c_end), _POINT, _next_point)
+            lead = (c_start, points[0][0] if points else c_end)
+            if _span_length(text, c_start, c_end) <= size or not points:
+                units.append(_Unit(c_start, c_end, idx, number, None, lead))
+                continue
+            units.append(_Unit(c_start, lead[1], idx, number, None, lead))
+            p_bounds = [p[0] for p in points] + [c_end]
+            for (p_start, letter), p_end in zip(points, p_bounds[1:]):
+                units.append(_Unit(p_start, p_end, idx, number, letter, lead))
+    return [u for u in units if _span_length(text, u.start, u.end) > 0]
+
+
+def _split_unit(text: str, u: _Unit, size: int, overlap: int) -> list[tuple[int, int]]:
+    """Đơn vị dài hơn size: cắt đệ quy như `structure`, nhưng giữ số khoản / chữ điểm ("8. ", "a) ") dính với câu
+    đầu. Không làm vậy thì dấu tách ". " khớp ngay "8. " và tách ra một đoạn chỉ có "8." (lỗi thấy ở K4, 27/12)."""
+    s, e = _trim(text, u.start, u.end)
+    m = _CLAUSE.match(text, s) or _POINT.match(text, s)
+    marker = m.end() - s if m else 0
+    if not marker:
+        return _recursive_spans(text, s, e, size, overlap, RECURSIVE_SEPARATORS)
+    spans = _recursive_spans(text, s + marker, e, size - marker, overlap, RECURSIVE_SEPARATORS)
+    if spans:
+        spans[0] = (s, spans[0][1])
+    return spans
+
+
+def _absorb_fragments(text: str, spans: list[tuple[int, int]], unit_of: list[int], size: int,
+                      min_size: int) -> tuple[list[tuple[int, int]], list[int]]:
+    """Mảnh ngắn hơn min_size (đuôi câu sau khi cắt đệ quy) gộp vào mảnh liền trước, nếu không thì liền sau, khi
+    cùng một đơn vị và tổng vẫn <= size."""
+    out, owner = list(spans), list(unit_of)
+    i = 0
+    while i < len(out):
+        s, e = out[i]
+        if _span_length(text, s, e) < min_size and len(out) > 1:
+            if i > 0 and owner[i - 1] == owner[i] and e - out[i - 1][0] <= size:
+                out[i - 1] = (out[i - 1][0], e)
+                del out[i], owner[i]
+                continue
+            if i + 1 < len(out) and owner[i + 1] == owner[i] and out[i + 1][1] - s <= size:
+                out[i + 1] = (s, out[i + 1][1])
+                del out[i], owner[i]
+                continue
+        i += 1
+    return out, owner
+
+
+def _clause_label(text: str, units: list[_Unit], start: int) -> str | None:
+    """Nhãn cấp khoản cho heading_path của đoạn gồm các `units` (cùng một điều).
+    "Khoản 3" / "Khoản 3-5"; đoạn chỉ chứa điểm của một khoản: "Khoản 3, điểm b-d: <câu dẫn của khoản>", để đoạn
+    mang theo chủ thể/điều kiện mà các điểm không nhắc lại (dùng khi hiển thị và khi bật tiền tố tiêu đề)."""
+    numbers = [u.clause for u in units if u.clause is not None]
+    if not numbers:
+        return None
+    first, last = numbers[0], numbers[-1]
+    head = next(u for u in units if u.clause is not None)
+    if first != last:
+        if not head.point:
+            return f"Khoản {first}-{last}"
+        # Đuôi điểm của khoản trước (quá ngắn để đứng riêng) gộp với khoản sau: vẫn mang câu dẫn của khoản trước.
+        label = f"Khoản {first}, điểm {head.point} - khoản {last}"
+    else:
+        label = f"Khoản {first}"
+        points = [u.point for u in units if u.point]
+        if points:
+            label += f", điểm {points[0]}" if points[0] == points[-1] else f", điểm {points[0]}-{points[-1]}"
+    lead = head.lead
+    if lead and start > lead[0]:  # đoạn không chứa câu dẫn của khoản -> mang câu dẫn theo nhãn
+        a, b = _trim(text, lead[0], lead[1])
+        lead_text = text[a:b].replace("\n", " ")
+        if len(lead_text) > _CLAUSE_LEAD_CHARS:
+            lead_text = lead_text[:_CLAUSE_LEAD_CHARS].rstrip() + "…"
+        label += f": {lead_text}"
+    return label
+
+
+def chunk_legal(text: str, size: int = 1000, overlap: int = 0, min_size: int = 200) -> list[Chunk]:
+    """Như `structure` (Phần > Chương > Mục > Điều) nhưng cắt tiếp tới khoản và điểm bên trong điều.
+
+    1. Chia mục bằng đúng bộ phát hiện tiêu đề của `structure`.
+    2. Trong mỗi điều, đơn vị là phần đầu điều và từng khoản; khoản dài hơn `size` tách thành câu dẫn và từng điểm.
+       Khoản / điểm nhận theo dòng "1. ", "a) " và phải đúng thứ tự.
+    3. Gộp tham lam các đơn vị LIỀN NHAU của CÙNG một điều tới `size`; không bao giờ cắt ngang một đơn vị vừa `size`.
+       Mục không phải điều ngắn hơn `min_size` (ví dụ "Chương I" ngay trước "Điều 1") gộp vào mục sau, như `structure`.
+    4. Đơn vị tự nó dài hơn `size` mới cắt đệ quy, giữ số khoản / chữ điểm dính với câu đầu; mảnh đuôi ngắn hơn
+       `min_size` gộp lại vào mảnh bên cạnh của cùng đơn vị.
+    5. Văn bản không có điều nào -> giống hệt `structure`.
+
+    Giữ bất biến vị trí (text không bị sửa). `metadata.heading_path` thêm cấp khoản khi đoạn nằm trong một khoản
+    hoặc một dãy khoản, ví dụ [..., "Điều 54. ...", "Khoản 1, điểm b-c: Các trường hợp ... bao gồm:"].
+    """
+    _validate_size_overlap(size, overlap)
+    if not 0 <= min_size <= size:
+        raise ValueError("Require 0 <= min_size <= size")
+    text = normalize(text)
+    sections = _sections(text)
+    if not sections:
+        return []
+    if not any(_is_article(s) for s in sections):
+        return [Chunk(c.text, c.index, c.start_char, c.end_char, "legal", c.metadata)
+                for c in chunk_structure(text, size, overlap, min_size)]
+
+    units = _legal_units(text, sections, size)
+    # Gom đơn vị thành nhóm: mỗi nhóm <= size, hoặc là một đơn vị dài hơn size đứng riêng.
+    groups: list[list[int]] = []
+    for i, u in enumerate(units):
+        if groups:
+            g = groups[-1]
+            first = units[g[0]]
+            fits = _span_length(text, first.start, u.end) <= size and _span_length(text, units[g[-1]].start,
+                                                                                    units[g[-1]].end) <= size
+            same_article = first.article == u.article and _is_article(sections[u.article])
+            prev = units[g[-1]]
+            group_len = _span_length(text, first.start, prev.end)
+            short_head = not _is_article(sections[first.article]) and group_len < min_size
+            # Điểm của một khoản đã bị tách không gộp với khoản khác (trừ khi nhóm còn quá ngắn), để đoạn không
+            # bắt đầu bằng "d) ..." của khoản trước rồi trộn sang khoản sau mà mất câu dẫn.
+            split_clause = (prev.point or u.point) and prev.clause != u.clause and group_len >= min_size
+            if _span_length(text, u.start, u.end) <= size and (
+                (fits and same_article and not split_clause)
+                or (short_head and (fits or not _has_body(text, sections[first.article])))
+            ):
+                g.append(i)
+                continue
+        groups.append([i])
+
+    spans: list[tuple[int, int]] = []
+    owner: list[int] = []  # nhóm của từng span
+    for gi, g in enumerate(groups):
+        first, last = units[g[0]], units[g[-1]]
+        if len(g) == 1 and _span_length(text, first.start, first.end) > size:
+            pieces = _split_unit(text, first, size, overlap)
+        elif _span_length(text, first.start, last.end) > size:
+            # Chỉ xảy ra khi tiêu đề chương/mục không có nội dung bị gộp vào đơn vị sau (để không đứng trơ):
+            # cắt đơn vị sau như thường rồi kéo đầu mảnh đầu tiên về tiêu đề nếu vẫn vừa size.
+            pieces = _split_unit(text, last, size, overlap) if len(g) == 2 else []
+            s, _ = _trim(text, first.start, last.end)
+            if pieces and pieces[0][1] - s <= size:
+                pieces[0] = (s, pieces[0][1])
+            else:
+                pieces = _recursive_spans(text, s, last.end, size, overlap, RECURSIVE_SEPARATORS)
+        else:
+            s, e = _trim(text, first.start, last.end)
+            pieces = [(s, e)] if s < e else []
+        spans.extend(pieces)
+        owner.extend([gi] * len(pieces))
+    spans, owner = _absorb_fragments(text, spans, owner, size, min_size)
+
+    chunks: list[Chunk] = []
+    for (s, e), gi in zip(spans, owner):
+        members = [units[i] for i in groups[gi]]
+        sec = _main_section(sections, s, e)
+        path = list(sec.path)
+        if _is_article(sec):
+            label = _clause_label(text, [u for u in members if sections[u.article] is sec], s)
+            if label:
+                path.append(label)
+        chunks.append(Chunk(text[s:e], len(chunks), s, e, "legal",
+                            {"heading": sec.path[-1] if sec.path else None, "heading_path": path}))
+    return chunks
+
+
+def _has_body(text: str, sec: _Section) -> bool:
+    return _span_length(text, sec.body_start, sec.end) > 0
+
+
+# ---------------------------------------------------------------------------------------------
 # Điểm vào chung (hợp đồng: chunk(document, method, params) -> [Chunk])
 # ---------------------------------------------------------------------------------------------
 
@@ -581,6 +824,7 @@ METHOD_PARAMS: dict[str, frozenset[str]] = {
     "recursive": frozenset({"size", "overlap"}),
     "semantic": frozenset({"breakpoint_percentile", "buffer", "min_size", "max_size"}),
     "structure": frozenset({"size", "overlap", "min_size"}),
+    "legal": frozenset({"size", "overlap", "min_size"}),
 }
 DEFAULT_METHOD = "fixed"
 # Trần độ dài đoạn: text-embedding-3-small nhận tối đa 8.191 token mỗi đầu vào. Đo bằng tiktoken cl100k_base (04/12)
@@ -688,6 +932,8 @@ def chunk(
         return chunk_recursive(text, **params)
     if method == "structure":
         return chunk_structure(text, **params)
+    if method == "legal":
+        return chunk_legal(text, **params)
     if embed_fn is None:
         raise ValueError("Method 'semantic' requires an embedding function")
     return chunk_semantic(text, embed_fn, **params)

@@ -304,7 +304,7 @@ class AgentRagConfigServiceTest {
 
     @Test
     void metadataPrefixIsAcceptedForEveryChunkingMethodAndKeptInParams() {
-        for (String method : List.of("auto", "fixed", "recursive", "structure", "semantic")) {
+        for (String method : List.of("auto", "fixed", "recursive", "structure", "legal", "semantic")) {
             RagConfig cfg = AgentRagConfigService.normalize(withMetadata("vector", method, true, Map.of()));
             assertThat(cfg.chunking().params()).containsEntry("metadata_prefix", true);
         }

@@ -240,8 +240,9 @@ export type KbType = "vector" | "graph" | "hybrid";
 /**
  * Must equal the strings the ai-service chunker accepts (chunking.METHOD_PARAMS + "auto").
  * "auto" (K4): the ai-service picks "structure" for documents with clear headings, otherwise "fixed".
+ * "legal" (K4): like structure, then also cuts inside each article at clauses ("1.") and points ("a)").
  */
-export const CHUNKING_METHODS = ["auto", "fixed", "recursive", "structure", "semantic"] as const;
+export const CHUNKING_METHODS = ["auto", "fixed", "recursive", "structure", "legal", "semantic"] as const;
 export type ChunkingMethod = (typeof CHUNKING_METHODS)[number];
 
 /** Pipeline modules (D21), in canonical order; the creator can reorder them. Must match backend RagConfigOptions. */

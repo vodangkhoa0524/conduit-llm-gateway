@@ -7,6 +7,7 @@ import unittest
 from chunking import (
     Chunk,
     chunk_fixed,
+    chunk_legal,
     chunk_recursive,
     chunk_semantic,
     chunk_structure,
@@ -557,6 +558,74 @@ class ChunkStructureTest(ChunkAssertions):
                 with self.assertRaises(ValueError):
                     chunk_structure("abc", **kwargs)
 
+
+
+LAW_DOC = (
+    "Chương I\nQUY ĐỊNH CHUNG\n"
+    "Điều 1. Phạm vi\nLuật này quy định về đất đai.\n"
+    "Điều 2. Chuyển mục đích\n"
+    "1. Các trường hợp chuyển mục đích sử dụng đất phải được cơ quan nhà nước có thẩm quyền cho phép bao gồm:\n"
+    "a) Chuyển đất trồng lúa sang loại đất khác; chuyển đất rừng đặc dụng, đất rừng phòng hộ sang mục đích khác;\n"
+    "b) Chuyển đất nông nghiệp sang đất phi nông nghiệp, kể cả đất nông nghiệp trong khu dân cư hiện hữu;\n"
+    "c) Chuyển đất phi nông nghiệp được Nhà nước giao không thu tiền sử dụng đất sang loại đất khác có thu tiền;\n"
+    "d) Chuyển đất phi nông nghiệp không phải là đất ở sang đất ở.\n"
+    "2. Năm 2026. Khi chuyển mục đích, người sử dụng đất phải thực hiện nghĩa vụ tài chính theo quy định.\n"
+    "3. Ủy ban nhân dân cấp xã cho phép hộ gia đình, cá nhân chuyển mục đích sử dụng đất.\n"
+)
+
+
+class ChunkLegalTest(ChunkAssertions):
+    def paths(self, chunks):
+        return [c.metadata["heading_path"][-1] for c in chunks]
+
+    def test_clause_that_fits_is_never_cut_and_points_carry_the_clause_lead(self):
+        chunks = chunk_legal(LAW_DOC, size=300, min_size=50)
+        self.assert_valid_chunks(LAW_DOC, chunks, 300, "legal")
+        for c in chunks:  # mỗi đoạn bắt đầu ở đầu dòng: khoản/điểm không bị cắt ngang
+            self.assertTrue(c.start_char == 0 or normalize(LAW_DOC)[c.start_char - 1] == "\n", c.text[:30])
+        labels = self.paths(chunks)
+        # Khoản 1 dài hơn 300 -> tách theo điểm; đoạn chỉ có điểm mang câu dẫn của khoản 1.
+        later = [label for label in labels if label.startswith("Khoản 1, điểm") and ":" in label]
+        self.assertTrue(later)
+        self.assertTrue(all("phải được cơ quan nhà nước có thẩm quyền cho phép" in label for label in later))
+        # "2. Năm 2026. ..." là khoản 2, còn "2026." không bị nhận là khoản; khoản 2 và 3 vừa -> cùng một đoạn.
+        self.assertIn("Khoản 2-3", labels)
+        self.assertEqual(chunks[0].metadata["heading_path"][0], "Chương I. QUY ĐỊNH CHUNG")
+
+    def test_long_clause_keeps_its_number_with_the_first_sentence(self):
+        text = "Điều 5. Thời hạn\n8. " + " ".join(f"Câu số {i} nói về thời hạn sử dụng đất." for i in range(30))
+        chunks = chunk_legal(text, size=200, min_size=50)
+        self.assert_valid_chunks(text, chunks, 200, "legal")
+        self.assertFalse([c.text for c in chunks if c.text.strip() in ("8.", "8")])
+        self.assertTrue(any(c.text.startswith("8. Câu số 0") for c in chunks))
+
+    def test_out_of_order_numbers_are_not_clauses(self):
+        text = "Điều 7. Sửa đổi\n1. Sửa khoản 3 như sau:\n3. Nội dung được trích dẫn lại.\n2. Khoản hai thật.\n"
+        chunks = chunk_legal(text, size=60, min_size=0)
+        self.assert_valid_chunks(text, chunks, 60, "legal")
+        labels = self.paths(chunks)
+        self.assertNotIn("Khoản 3", labels)  # "3." nằm trong khoản 1, không phải khoản riêng
+        self.assertIn("Khoản 2", labels)
+
+    def test_document_without_articles_falls_back_to_structure(self):
+        legal = chunk_legal(MARKDOWN_DOC, size=1000, min_size=200)
+        structure = chunk_structure(MARKDOWN_DOC, size=1000, min_size=200)
+        self.assertEqual([(c.start_char, c.end_char, c.metadata) for c in legal],
+                         [(c.start_char, c.end_char, c.metadata) for c in structure])
+        self.assertTrue(all(c.method == "legal" for c in legal))
+
+    def test_long_random_law_is_valid(self):
+        rng = random.Random(7)
+        parts = []
+        for a in range(1, 6):
+            parts.append(f"Điều {a}. Tiêu đề điều {a}")
+            for k in range(1, rng.randint(2, 6)):
+                parts.append(f"{k}. " + " ".join("đất" for _ in range(rng.randint(5, 120))) + ":")
+                for letter in "abcdđ"[:rng.randint(0, 5)]:
+                    parts.append(f"{letter}) " + " ".join("quyền" for _ in range(rng.randint(3, 90))) + ";")
+        text = "\n".join(parts)
+        for size in (120, 300, 1000):
+            self.assert_valid_chunks(text, chunk_legal(text, size=size, min_size=min(200, size)), size, "legal")
 
 
 class DetectStructureTest(unittest.TestCase):

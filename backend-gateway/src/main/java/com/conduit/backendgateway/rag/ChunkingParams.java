@@ -6,13 +6,13 @@ import java.util.Set;
 
 /**
  * Doi tham so chunking cua {@code rag_config} (chunk_size, overlap, ...) sang ten ai-service
- * (chunking.METHOD_PARAMS): fixed/recursive/structure dung {@code size}; semantic khong co overlap
+ * (chunking.METHOD_PARAMS): fixed/recursive/structure/legal dung {@code size}; semantic khong co overlap
  * va gioi han doan la {@code max_size}. Tham so khac (min_size, breakpoint_percentile, buffer)
  * giu nguyen ten.
  */
 public final class ChunkingParams {
 
-    private static final Set<String> SIZE_METHODS = Set.of("auto", "fixed", "recursive", "structure");
+    private static final Set<String> SIZE_METHODS = Set.of("auto", "fixed", "recursive", "structure", "legal");
 
     private ChunkingParams() {
     }

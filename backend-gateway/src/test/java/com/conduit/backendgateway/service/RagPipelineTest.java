@@ -334,6 +334,8 @@ class RagPipelineTest {
         Map<String, Object> cfg = Map.of("chunk_size", 800, "overlap", 100, "min_size", 200);
         assertThat(ChunkingParams.forAiService("recursive", cfg))
                 .containsOnly(Map.entry("size", 800), Map.entry("overlap", 100), Map.entry("min_size", 200));
+        assertThat(ChunkingParams.forAiService("legal", cfg))
+                .containsOnly(Map.entry("size", 800), Map.entry("overlap", 100), Map.entry("min_size", 200));
         assertThat(ChunkingParams.forAiService("semantic", Map.of("chunk_size", 800, "buffer", 1)))
                 .containsOnly(Map.entry("max_size", 800), Map.entry("buffer", 1));
         assertThat(ChunkingParams.forAiService("fixed", null)).isEmpty();
