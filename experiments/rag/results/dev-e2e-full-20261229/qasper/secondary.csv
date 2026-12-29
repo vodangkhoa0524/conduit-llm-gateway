@@ -1,0 +1,7 @@
+dataset,config,answerable,n,status_refused,status_refused_n,content_refused,content_refused_n,status_content_mismatch,status_content_mismatch_n,gold_document_hit_at_1,gold_document_hit_at_1_n,gold_document_hit_at_5,gold_document_hit_at_5_n,gold_doc_share,gold_doc_share_n,retrieval_failure,retrieval_failure_n,generation_failure,generation_failure_n,suspected_unsupported_answer,suspected_unsupported_answer_n,evidence_found,evidence_rank_median,sources_unverified
+qasper,R1,1,48,0.3958,48,0.3958,48,0.0,48,0.9792,48,0.9792,48,0.6447,48,0.6875,48,0.0625,48,0.3542,48,17,5,19
+qasper,R1,0,12,0.9167,12,0.8333,12,0.0833,12,1.0,12,1.0,12,0.5687,12,,0,,0,0.1667,12,0,,11
+qasper,R3S,1,48,0.2917,48,0.2917,48,0.0,48,1.0,48,1.0,48,0.9931,46,0.2708,48,0.125,48,0.1042,48,38,3,14
+qasper,R3S,0,12,0.8333,12,0.75,12,0.0833,12,1.0,12,1.0,12,1.0,10,,0,,0,0.25,12,0,,10
+qasper,R3SL,1,48,0.2708,48,0.25,48,0.0208,48,1.0,48,1.0,48,0.981,46,0.1042,48,0.1458,48,0.0417,48,45,3,13
+qasper,R3SL,0,12,0.75,12,0.6667,12,0.0833,12,1.0,12,1.0,12,0.9657,10,,0,,0,0.3333,12,0,,9

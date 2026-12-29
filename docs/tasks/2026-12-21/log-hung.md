@@ -557,3 +557,11 @@ Lượt mới có bằng chứng **trực tiếp**: `litellm_usage_log.py` ghi p
 - Experiments 180 test đạt (1 bỏ qua). Mô hình giả: 60 câu ConditionalQA + 24 câu Qasper xen cache, prompt trùng, đổi toàn bộ tập đoạn (phát hiện đủ 15/15), Qasper đủ 180 lượt (165 trực tiếp khớp, 15 bản ghi mock cũ `unmatched` đúng như dự kiến), `export` và `score` chạy trọn.
 - 45 lượt thật audit lại: 45/45 gián tiếp, khớp; vẫn tái sử dụng được.
 - Trong mock, Docker Desktop vài lần không nối được `host.docker.internal`. Khi một lời gọi chat quá 45 s, dòng log ghi muộn rơi vào lượt sau và runner dừng (`2 lời gọi chat trong một lượt`). Đây là hành vi chủ đích: đợt thật gặp thì dừng và đối soát tay.
+
+### DEV đủ mẫu, 540 lượt (29/12)
+
+- Chạy với công cụ audit và chấm mù tại `e403577`. Đủ 540 lượt chat, gồm 45 lượt smoke và 495 lượt mới. Không ghi nhận lỗi hay retry. Sổ giữ chỗ ghi 0,5455 trên trần 0,75 USD.
+- Log LiteLLM ghi 0,320232 USD cho lượt mới và 0,02834691 USD cho smoke, tổng **0,3486 USD**. Token vào/ra khớp `usage_logs`. Chưa đối chiếu dashboard OpenAI.
+- Trong 495 lượt đối chiếu trực tiếp, 479 khớp từng ký tự, 15 khác thứ tự và 1 khác tập đoạn (ConditionalQA R1). Context Recall không đổi. Cả 45 lượt smoke chỉ xác minh gián tiếp qua số token.
+- [Số tổng hợp DEV](../../../experiments/rag/results/dev-e2e-full-20261229/). Phiếu chấm mù lưu riêng tại `experiments/rag/cache/dev-e2e-full-20261229/blind/`.
+- Chưa có nhãn người nên chưa chọn R5.

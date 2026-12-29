@@ -1,0 +1,165 @@
+{
+ "turns": 540,
+ "unmatched": 0,
+ "by_config": {
+  "qasper R1": {
+   "turns": 60,
+   "basis": {
+    "direct": 55,
+    "indirect": 5
+   },
+   "verdict": {
+    "exact": 60
+   },
+   "recall": {
+    "n": 48,
+    "n_actual_unverified": 0,
+    "n_differs": 0,
+    "retrieval_test": 0.2951,
+    "actual": 0.2951
+   }
+  },
+  "qasper R3S": {
+   "turns": 60,
+   "basis": {
+    "direct": 55,
+    "indirect": 5
+   },
+   "verdict": {
+    "exact": 59,
+    "order_only": 1
+   },
+   "recall": {
+    "n": 48,
+    "n_actual_unverified": 0,
+    "n_differs": 0,
+    "retrieval_test": 0.6836,
+    "actual": 0.6836
+   }
+  },
+  "qasper R3SL": {
+   "turns": 60,
+   "basis": {
+    "direct": 55,
+    "indirect": 5
+   },
+   "verdict": {
+    "exact": 56,
+    "order_only": 4
+   },
+   "recall": {
+    "n": 48,
+    "n_actual_unverified": 0,
+    "n_differs": 0,
+    "retrieval_test": 0.8301,
+    "actual": 0.8301
+   }
+  },
+  "conditionalqa R1": {
+   "turns": 60,
+   "basis": {
+    "direct": 55,
+    "indirect": 5
+   },
+   "verdict": {
+    "exact": 59,
+    "different_set": 1
+   },
+   "recall": {
+    "n": 48,
+    "n_actual_unverified": 0,
+    "n_differs": 0,
+    "retrieval_test": 0.8817,
+    "actual": 0.8817
+   }
+  },
+  "conditionalqa R3": {
+   "turns": 60,
+   "basis": {
+    "direct": 55,
+    "indirect": 5
+   },
+   "verdict": {
+    "exact": 60
+   },
+   "recall": {
+    "n": 48,
+    "n_actual_unverified": 0,
+    "n_differs": 0,
+    "retrieval_test": 0.9197,
+    "actual": 0.9197
+   }
+  },
+  "conditionalqa R3L": {
+   "turns": 60,
+   "basis": {
+    "direct": 55,
+    "indirect": 5
+   },
+   "verdict": {
+    "exact": 53,
+    "order_only": 7
+   },
+   "recall": {
+    "n": 48,
+    "n_actual_unverified": 0,
+    "n_differs": 0,
+    "retrieval_test": 0.9664,
+    "actual": 0.9664
+   }
+  },
+  "mlqa R1": {
+   "turns": 60,
+   "basis": {
+    "direct": 55,
+    "indirect": 5
+   },
+   "verdict": {
+    "exact": 59,
+    "order_only": 1
+   },
+   "recall": {
+    "n": 48,
+    "n_actual_unverified": 0,
+    "n_differs": 0,
+    "retrieval_test": 0.6458,
+    "actual": 0.6458
+   }
+  },
+  "mlqa R4": {
+   "turns": 60,
+   "basis": {
+    "direct": 55,
+    "indirect": 5
+   },
+   "verdict": {
+    "exact": 60
+   },
+   "recall": {
+    "n": 48,
+    "n_actual_unverified": 0,
+    "n_differs": 0,
+    "retrieval_test": 0.8542,
+    "actual": 0.8542
+   }
+  },
+  "mlqa R4L": {
+   "turns": 60,
+   "basis": {
+    "direct": 55,
+    "indirect": 5
+   },
+   "verdict": {
+    "exact": 58,
+    "order_only": 2
+   },
+   "recall": {
+    "n": 48,
+    "n_actual_unverified": 0,
+    "n_differs": 0,
+    "retrieval_test": 0.8542,
+    "actual": 0.8542
+   }
+  }
+ }
+}

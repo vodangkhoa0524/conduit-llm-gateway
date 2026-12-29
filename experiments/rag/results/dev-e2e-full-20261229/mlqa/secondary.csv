@@ -1,0 +1,7 @@
+dataset,config,answerable,n,status_refused,status_refused_n,content_refused,content_refused_n,status_content_mismatch,status_content_mismatch_n,gold_document_hit_at_1,gold_document_hit_at_1_n,gold_document_hit_at_5,gold_document_hit_at_5_n,gold_doc_share,gold_doc_share_n,retrieval_failure,retrieval_failure_n,generation_failure,generation_failure_n,suspected_unsupported_answer,suspected_unsupported_answer_n,evidence_found,evidence_rank_median,sources_unverified
+mlqa,R1,1,48,0.4792,48,0.4583,48,0.0208,48,0.6458,48,0.7292,48,0.335,48,0.3542,48,0.1458,48,0.0417,48,31,1,23
+mlqa,R1,0,12,0.9167,12,0.9167,12,0.0,12,0.0,12,0.0,12,0.0,12,,0,,0,0.0833,12,0,,11
+mlqa,R4,1,48,0.3542,48,0.3542,48,0.0417,48,0.7292,48,0.8125,48,0.3642,48,0.1458,48,0.2292,48,0.0,48,41,1,17
+mlqa,R4,0,12,0.9167,12,0.9167,12,0.0,12,0.0,12,0.0,12,0.0,12,,0,,0,0.0833,12,0,,11
+mlqa,R4L,1,48,0.4375,48,0.4167,48,0.0208,48,0.7292,48,0.8125,48,0.2689,48,0.1458,48,0.2917,48,0.0,48,41,1,21
+mlqa,R4L,0,12,0.9167,12,0.9167,12,0.0,12,0.0,12,0.0,12,0.0,12,,0,,0,0.0833,12,0,,11
