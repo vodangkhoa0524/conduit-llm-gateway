@@ -2,6 +2,7 @@ package com.conduit.backendgateway.service;
 
 import com.conduit.backendgateway.rag.AiServiceClient;
 import com.conduit.backendgateway.rag.GraphQueryResult;
+import com.conduit.backendgateway.rag.RetrievalUnavailableException;
 import com.conduit.backendgateway.repository.KnowledgeBaseRepository.RetrievedChunk;
 import java.util.List;
 import java.util.UUID;
@@ -12,7 +13,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * TASK-78: truy hoi tu do thi tri thuc (Neo4j) qua ai-service. Cung hop dong voi truy hoi vector:
- * danh sach doan (RetrievedChunk), rong khi khong co gi hoac loi (chat van chay, chi khong co ngu canh).
+ * danh sach doan (RetrievedChunk), rong khi khong co gi; loi thi nem RetrievalUnavailableException.
  * agentId la agent cua hoi thoai (lay phia server), khong bao gio tu noi dung nguoi dung.
  */
 @Service
@@ -46,8 +47,8 @@ public class GraphRetrievalService {
             log.info("Graph retrieval: agent={} chunks={}", agentId, chunks.size());
             return chunks;
         } catch (RuntimeException e) {
-            log.warn("Graph retrieval failed, answering without reference context: agent={}", agentId, e);
-            return List.of();
+            log.warn("Graph retrieval failed: agent={}", agentId, e);
+            throw new RetrievalUnavailableException("Graph retrieval failed", e);
         }
     }
 }

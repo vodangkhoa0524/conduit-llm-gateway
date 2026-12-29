@@ -192,6 +192,34 @@ class KnowledgeBaseChunkPersistenceTest {
     }
 
     @Test
+    void headingSearchScopesByAgentAndDocumentAndDoesNotBoostAmbiguousArticleNumbers() {
+        UUID agent = newAgent("K");
+        UUID other = newAgent("L");
+        UUID kb = newKnowledgeBase(agent, "a.txt");
+        UUID otherKb = newKnowledgeBase(other, "a.txt");
+        var one = new ChunkEmbeddingResult.Chunk(0, "content", axis(0), "Chương I > Điều 1",
+                java.util.Map.of("heading_path", List.of("Chương I", "Điều 1. Tên")), 0, 7);
+        var ten = new ChunkEmbeddingResult.Chunk(1, "Điều 1", axis(1), "Điều 10",
+                java.util.Map.of("heading_path", List.of("Điều 10")), 8, 14);
+        ingestion(List.of(one, ten)).process(kb, "a.txt", new byte[] {1});
+        ingestion(List.of(one)).process(otherKb, "a.txt", new byte[] {1});
+        String vector = KnowledgeBaseIngestionService.toVectorLiteral(axis(1));
+        var strategy = new com.conduit.backendgateway.rag.StructuredRetrieval(true, false, true);
+        var result = strategy.rank("Điều 1", List.of(), 2, (doc, pattern, n) ->
+                knowledgeBaseRepository.findHeadingChunks(agent, doc, pattern, vector, n));
+        assertThat(result).singleElement().satisfies(c -> {
+            assertThat(c.getChunkIndex()).isZero();
+            assertThat(c.getDistance()).isEqualTo(1.0);
+            assertThat(((KnowledgeBaseRepository.IndexedChunk) c).getKnowledgeBaseId()).isEqualTo(kb);
+        });
+        UUID another = newKnowledgeBase(agent, "b.txt");
+        ingestion(List.of(one)).process(another, "b.txt", new byte[] {1});
+        assertThat(knowledgeBaseRepository.findHeadingChunks(agent, null, "^Điều 1[.]", vector, 2)).isEmpty();
+        assertThat(knowledgeBaseRepository.findHeadingChunks(agent, kb, "^Điều 1[.]", vector, 2)).hasSize(1);
+        assertThat(knowledgeBaseRepository.findHeadingChunks(agent, otherKb, "^Điều 1[.]", vector, 2)).isEmpty();
+    }
+
+    @Test
     void metadataIsStoredBesideTheOriginalTextAndBm25UsesThePrefixOnlyWhenAsked() {
         UUID agent = newAgent("H");
         UUID kb = newKnowledgeBase(agent, "luat.txt");
@@ -309,5 +337,33 @@ class KnowledgeBaseChunkPersistenceTest {
         kb.setFileName(fileName);
         kb.setFileUrl("s3://conduit-kb/test/" + fileName);
         return knowledgeBaseRepository.saveAndFlush(kb).getId();
+    }
+
+    @Test
+    void documentScopeReadsTitlesAndChunksOfOneReadyDocumentOfTheAgentOnly() {
+        UUID agent = newAgent("Scope");
+        UUID other = newAgent("Scope other");
+        UUID titled = newKnowledgeBase(agent, "1601.02403.txt");
+        UUID untitled = newKnowledgeBase(agent, "notes.txt");
+        UUID foreign = newKnowledgeBase(other, "x.txt");
+        ingestion(List.of(chunk(0, "a", axis(0)), chunk(1, "b", axis(1)))).process(titled, "1601.02403.txt", new byte[] {1});
+        ingestion(List.of(chunk(0, "c", axis(1)), chunk(1, "d", axis(1)))).process(untitled, "notes.txt", new byte[] {1});
+        ingestion(List.of(chunk(0, "secret", axis(1)))).process(foreign, "x.txt", new byte[] {1});
+        jdbc.update("UPDATE kb_chunks SET context_prefix = 'Deep Parsing > Part ' || chunk_index WHERE knowledge_base_id = ?",
+                titled);
+        jdbc.update("UPDATE kb_chunks SET context_prefix = 'Section ' || chunk_index WHERE knowledge_base_id = ?", untitled);
+
+        assertThat(knowledgeBaseRepository.findDocumentTitles(agent))
+                .extracting(KnowledgeBaseRepository.DocumentTitle::getId, KnowledgeBaseRepository.DocumentTitle::getTitle)
+                .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple(titled, "Deep Parsing"),
+                        org.assertj.core.groups.Tuple.tuple(untitled, null));
+
+        String vector = KnowledgeBaseIngestionService.toVectorLiteral(axis(1));
+        assertThat(knowledgeBaseRepository.findChunksInDocument(agent, titled, vector, 5))
+                .extracting(KnowledgeBaseRepository.RetrievedChunk::getChunkText).containsExactly("b", "a");
+        assertThat(knowledgeBaseRepository.findChunksInDocument(agent, foreign, vector, 5)).isEmpty();
+        jdbc.update("UPDATE knowledge_bases SET status = 'processing' WHERE id = ?", titled);
+        assertThat(knowledgeBaseRepository.findChunksInDocument(agent, titled, vector, 5)).isEmpty();
+        assertThat(knowledgeBaseRepository.findDocumentTitles(agent)).hasSize(1);
     }
 }

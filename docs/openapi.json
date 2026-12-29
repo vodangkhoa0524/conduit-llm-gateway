@@ -165,7 +165,19 @@
         "properties": {
           "step": { "type": "string", "enum": ["detect_language", "rewrite_query", "recall_memory", "retrieve", "filter_relevance", "build_context", "web_search", "call_llm"], "description": "analyze_query (ten cu) duoc nhan va luu thanh rewrite_query. web_search can filter_relevance bat va dung sau no" },
           "enabled": { "type": "boolean" },
-          "params": { "type": "object", "nullable": true, "additionalProperties": true }
+          "params": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true,
+            "properties": {
+              "context_chars": { "type": "integer", "minimum": 500, "maximum": 20000, "description": "retrieve. Character budget for the retrieved chunks sent to the model (the first chunk is always kept)." },
+              "max_chunks": { "type": "integer", "minimum": 1, "maximum": 40, "default": 20, "description": "retrieve. Maximum number of chunks within context_chars; ignored without context_chars. Never inferred from the budget." },
+              "metadata_lookup": { "type": "boolean", "default": false, "description": "retrieve, vector only. Prefer numbered headings explicitly requested when a single document matches." },
+              "expand_references": { "type": "boolean", "default": false, "description": "retrieve, vector only. Follow up to two references one hop within the same document." },
+              "include_location": { "type": "boolean", "default": false, "description": "retrieve, vector only. Include the stored document title and heading path in the model context when available." },
+              "document_scope": { "type": "boolean", "default": false, "description": "retrieve, vector only. When the question explicitly refers to exactly one document (quoted title, title after a cue such as 'document' or 'tai lieu', or a title that opens the question), search only that document and embed the question without the title. Otherwise search all documents as usual. BM25 is not used inside a scoped document." }
+            }
+          }
         }
       },
       "RagChunking": {
@@ -192,7 +204,8 @@
         "required": ["question"],
         "properties": {
           "question": { "type": "string", "maxLength": 2000 },
-          "top_k": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Bo trong = dung top_k cua agent" }
+          "top_k": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Bo trong = dung top_k cua agent" },
+          "document_id": { "type": "string", "format": "uuid", "description": "Chi tim trong tai lieu nay cua agent (kho vector). 404 neu tai lieu khong thuoc agent. Bo trong = nhu chat" }
         }
       },
       "RetrievalTestResponse": {
@@ -246,7 +259,8 @@
         "type": "object",
         "properties": {
           "agent_id": { "type": "string", "format": "uuid" },
-          "rag_config": { "allOf": [{ "$ref": "#/components/schemas/RagConfig" }], "nullable": true, "description": "null = agent khong dung RAG" },
+          "mode": { "type": "string", "enum": ["automatic", "custom"], "nullable": true, "description": "P0.4a (Flyway V18). automatic = he thong chon cau hinh (mac dinh cua agent moi); custom = creator tu cau hinh; null khi rag_config null" },
+          "rag_config": { "allOf": [{ "$ref": "#/components/schemas/RagConfig" }], "nullable": true, "description": "Cau hinh dang ap dung, day du cho ca hai mode. null = agent cu chua cau hinh: truy hoi vector mac dinh cu neu co tai lieu" },
           "index_method": { "type": "string", "description": "none | ivfflat | hnsw - cap he thong, chi doc" }
         }
       },
@@ -740,11 +754,25 @@
       },
       "delete": {
         "tags": ["Agents"],
-        "summary": "Tat RAG cho agent (rag_config = null) - chu agent hoac admin",
+        "summary": "Xoa cau hinh RAG (rag_config = null, mode = null) - chu agent hoac admin. Tai lieu da nap van duoc truy hoi theo cach mac dinh cu; muon ngung dung thi xoa tai lieu",
         "security": [{ "bearerAuth": [] }],
         "parameters": [{ "name": "agentId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
         "responses": {
           "204": { "description": "No Content" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/agents/{agentId}/rag-config/automatic": {
+      "put": {
+        "tags": ["Agents"],
+        "summary": "P0.4a: dung cau hinh Automatic (khong body). Khong nap lai tai lieu cu, khong goi LLM - chu agent hoac admin",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "agentId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RagConfigResponse" } } } },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" }
@@ -763,7 +791,8 @@
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "description": "retrieval_unavailable - vector store, graph store or embedding call failed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     },

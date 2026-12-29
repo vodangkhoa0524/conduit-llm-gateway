@@ -1,17 +1,23 @@
 package com.conduit.backendgateway.rag;
 
 import com.conduit.backendgateway.repository.KnowledgeBaseRepository.RetrievedChunk;
+import java.util.UUID;
 
 /**
  * K3: mot doan tu file NGUOI DUNG dinh kem trong hoi thoai (khong phai tai lieu cua agent). Kieu rieng de khung ngu
  * canh, nguon trich dan va bo loc do lien quan phan biet duoc hai loai tai lieu. distance = khoang cach cosine that
  * (nguong filter_relevance hieu chinh tren cosine).
  */
-public record AttachmentChunk(String chunkText, String sourceFile, Integer chunkIndex, Double distance)
-        implements RetrievedChunk {
+public record AttachmentChunk(String chunkText, String sourceFile, Integer chunkIndex, Double distance,
+        UUID knowledgeBaseId) implements RetrievedChunk {
+
+    public AttachmentChunk(String chunkText, String sourceFile, Integer chunkIndex, Double distance) {
+        this(chunkText, sourceFile, chunkIndex, distance, null);
+    }
 
     public static AttachmentChunk of(RetrievedChunk c) {
-        return new AttachmentChunk(c.getChunkText(), c.getSourceFile(), c.getChunkIndex(), c.getDistance());
+        return new AttachmentChunk(c.getChunkText(), c.getSourceFile(), c.getChunkIndex(), c.getDistance(),
+                c.getKnowledgeBaseId());
     }
 
     @Override
@@ -32,5 +38,10 @@ public record AttachmentChunk(String chunkText, String sourceFile, Integer chunk
     @Override
     public Double getDistance() {
         return distance;
+    }
+
+    @Override
+    public UUID getKnowledgeBaseId() {
+        return knowledgeBaseId;
     }
 }

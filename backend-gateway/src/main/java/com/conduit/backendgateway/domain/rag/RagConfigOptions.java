@@ -82,7 +82,14 @@ public final class RagConfigOptions {
             "retrieve", Map.of(
                     "top_k", new ParamSpec(ParamType.INT, 1, 20),
                     "context_chars", new ParamSpec(ParamType.INT, 500, 20000),
+                    // Chi co tac dung cung context_chars; khong dat thi toi da 20 doan.
+                    "max_chunks", new ParamSpec(ParamType.INT, 1, 40),
                     "bm25", new ParamSpec(ParamType.BOOLEAN, 0, 0),
+                    "metadata_lookup", new ParamSpec(ParamType.BOOLEAN, 0, 0),
+                    "expand_references", new ParamSpec(ParamType.BOOLEAN, 0, 0),
+                    "include_location", new ParamSpec(ParamType.BOOLEAN, 0, 0),
+                    // P0.5C: cau hoi goi ten dung mot tai lieu thi chi tim trong tai lieu do (rag/DocumentScope). Mac dinh tat.
+                    "document_scope", new ParamSpec(ParamType.BOOLEAN, 0, 0),
                     "bm25_metadata", new ParamSpec(ParamType.BOOLEAN, 0, 0)),
             "filter_relevance", Map.of(
                     "max_distance", new ParamSpec(ParamType.NUMBER, 0.01, 2.0),

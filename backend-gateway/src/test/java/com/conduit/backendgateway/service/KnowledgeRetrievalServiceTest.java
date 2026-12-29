@@ -15,6 +15,8 @@ import com.conduit.backendgateway.rag.AiServiceClient;
 import com.conduit.backendgateway.rag.QueryEmbedding;
 import com.conduit.backendgateway.rag.ReferenceContext;
 import com.conduit.backendgateway.repository.KnowledgeBaseRepository;
+import com.conduit.backendgateway.repository.KnowledgeBaseRepository.IndexedChunk;
+import com.conduit.backendgateway.rag.StructuredRetrieval;
 import com.conduit.backendgateway.repository.KnowledgeBaseRepository.RetrievedChunk;
 import java.util.Collections;
 import java.util.List;
@@ -95,7 +97,36 @@ class KnowledgeRetrievalServiceTest {
             public Double getScore() {
                 return score;
             }
+
+            @Override
+            public UUID getKnowledgeBaseId() {
+                return null;
+            }
+
+            @Override
+            public String getContextPrefix() {
+                return null;
+            }
         };
+    }
+
+    @Test
+    void structuredSearchUsesOneEmbeddingAndDoesNotTakeAnIdFromTheRewrite() {
+        IndexedChunk first = mock(IndexedChunk.class);
+        when(first.getKnowledgeBaseId()).thenReturn(UUID.randomUUID());
+        when(first.getChunkIndex()).thenReturn(9);
+        when(repository.hasReadyChunks(agentId)).thenReturn(true);
+        when(aiServiceClient.embedQuery("Điều 2")).thenReturn(query(1536));
+        when(repository.findNearestChunks(eq(agentId), anyString(), eq(50))).thenReturn(List.of(first));
+        when(repository.findHeadingChunks(eq(agentId), org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.contains("1($"), anyString(), eq(2)))
+                .thenThrow(new IllegalStateException("heading lookup unavailable"));
+        assertThat(service.retrieveStructured(agentId, "Điều 1", "Điều 2", 5, true, true,
+                new StructuredRetrieval(true, false, true))).containsExactly(first);
+        verify(aiServiceClient).embedQuery("Điều 2");
+        verify(repository).findBm25Chunks(eq(agentId), eq("Điều 2"), anyString(), eq(50), eq(true));
+        verify(repository).findHeadingChunks(eq(agentId), org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.contains("1($"), anyString(), eq(2));
     }
 
     @Test
@@ -130,16 +161,15 @@ class KnowledgeRetrievalServiceTest {
     }
 
     @Test
-    void hybridWithoutDocumentsOrOnErrorReturnsEmptyListsAndNeverEmbedsForAnEmptyAgent() {
+    void hybridWithoutDocumentsIsEmptyAndNeverEmbedsButAnErrorIsReported() {
         when(repository.hasReadyChunks(agentId)).thenReturn(false);
         assertThat(service.retrieveHybrid(agentId, "x", 50).vector()).isEmpty();
         verifyNoInteractions(aiServiceClient);
 
         when(repository.hasReadyChunks(agentId)).thenReturn(true);
         when(aiServiceClient.embedQuery(anyString())).thenThrow(new IllegalStateException("ai-service down"));
-        KnowledgeRetrievalService.HybridCandidates failed = service.retrieveHybrid(agentId, "x", 50);
-        assertThat(failed.vector()).isEmpty();
-        assertThat(failed.bm25()).isEmpty();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.retrieveHybrid(agentId, "x", 50))
+                .isInstanceOf(com.conduit.backendgateway.rag.RetrievalUnavailableException.class);
     }
 
     @Test
@@ -152,13 +182,15 @@ class KnowledgeRetrievalServiceTest {
     }
 
     @Test
-    void retrievalFailuresFallBackToNoContextInsteadOfBreakingChat() {
+    void retrievalFailuresAreReportedNotTurnedIntoNoContext() {
         when(repository.hasReadyChunks(agentId)).thenReturn(true);
         when(aiServiceClient.embedQuery(anyString())).thenThrow(new IllegalStateException("ai-service down"));
-        assertThat(service.referenceContextFor(agentId, "x")).isNull();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.referenceContextFor(agentId, "x"))
+                .isInstanceOf(com.conduit.backendgateway.rag.RetrievalUnavailableException.class);
 
         org.mockito.Mockito.doReturn(query(3)).when(aiServiceClient).embedQuery(anyString()); // sai so chieu
-        assertThat(service.referenceContextFor(agentId, "x")).isNull();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.referenceContextFor(agentId, "x"))
+                .isInstanceOf(com.conduit.backendgateway.rag.RetrievalUnavailableException.class);
         verify(repository, never()).findNearestChunks(any(), anyString(), anyInt());
     }
 
@@ -182,5 +214,61 @@ class KnowledgeRetrievalServiceTest {
                 .isLessThan(context.indexOf("</reference_context>"));
         assertThat(context).contains("source=\"x')(evil).txt\"");
         assertThat(ReferenceContext.format(List.of())).isNull();
+    }
+
+    // ---- P0.5C: tim trong mot tai lieu -------------------------------------------------------------------------------
+
+    private static KnowledgeBaseRepository.DocumentTitle title(UUID id, String file, String title) {
+        return new KnowledgeBaseRepository.DocumentTitle() {
+            public UUID getId() { return id; }
+            public String getFileName() { return file; }
+            public String getTitle() { return title; }
+        };
+    }
+
+    @Test
+    void aNamedDocumentScopesTheSearchAndIsRemovedFromTheEmbeddedQuestion() {
+        UUID doc = UUID.randomUUID();
+        when(repository.hasReadyChunks(agentId)).thenReturn(true);
+        when(repository.findDocumentTitles(agentId)).thenReturn(List.of(title(doc, "a.txt", "Deep Parsing"),
+                title(UUID.randomUUID(), "b.txt", "Other paper")));
+        when(aiServiceClient.embedQuery(anyString())).thenReturn(query(1536));
+        when(repository.findChunksInDocument(eq(agentId), eq(doc), anyString(), eq(20))).thenReturn(List.of());
+
+        String question = "Deep Parsing What data?";
+        assertThat(service.retrieveInDocument(agentId, null, question, question, 20, StructuredRetrieval.OFF)).isEmpty();
+
+        verify(aiServiceClient).embedQuery("What data?");
+        verify(repository, never()).findNearestChunks(any(), anyString(), anyInt());
+        // Cau da viet lai va khong con ten: giu nguyen ban viet lai.
+        service.retrieveInDocument(agentId, null, question, "which dataset is used", 20, StructuredRetrieval.OFF);
+        verify(aiServiceClient).embedQuery("which dataset is used");
+    }
+
+    @Test
+    void noRecognisedDocumentOrAFailedTitleLookupMeansSearchEverythingWithoutPayingForAnEmbedding() {
+        when(repository.hasReadyChunks(agentId)).thenReturn(true);
+        when(repository.findDocumentTitles(agentId)).thenReturn(List.of(title(UUID.randomUUID(), "a.txt", "Deep Parsing")))
+                .thenThrow(new IllegalStateException("db"));
+
+        for (int i = 0; i < 2; i++) {
+            assertThat(service.retrieveInDocument(agentId, null, "What data?", "What data?", 5, StructuredRetrieval.OFF))
+                    .isNull();
+        }
+        verifyNoInteractions(aiServiceClient);
+    }
+
+    @Test
+    void anExplicitDocumentIsUsedAsGivenAndNeverFallsBackSilently() {
+        UUID doc = UUID.randomUUID();
+        when(repository.hasReadyChunks(agentId)).thenReturn(true);
+        when(aiServiceClient.embedQuery("What data?")).thenReturn(query(1536));
+        when(repository.findDocumentTitles(agentId)).thenReturn(List.of()).thenThrow(new IllegalStateException("db"));
+
+        assertThat(service.retrieveInDocument(agentId, doc, "What data?", "What data?", 5, StructuredRetrieval.OFF))
+                .isEmpty();
+        verify(repository).findChunksInDocument(eq(agentId), eq(doc), anyString(), eq(5));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.retrieveInDocument(agentId, doc, "What data?",
+                "What data?", 5, StructuredRetrieval.OFF)).isInstanceOf(IllegalStateException.class);
     }
 }

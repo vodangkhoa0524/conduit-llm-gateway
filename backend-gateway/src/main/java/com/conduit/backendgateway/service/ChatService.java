@@ -208,6 +208,12 @@ public class ChatService {
                 conversation.getAgentId(), agent == null ? null : agent.getRagConfig(), content,
                 recent.isEmpty() ? recent : recent.subList(0, recent.size() - 1),
                 userId, conversationId);
+        if (rag.retrievalFailed()) {
+            // Truy hoi loi KHAC voi "tai lieu khong co thong tin": khong goi LLM (nguoi dung se tuong cau tra loi dua
+            // tren tai lieu), khong tru credit.
+            emitError(emitter, "The knowledge base is temporarily unavailable. Please try again.");
+            return;
+        }
         if (!rag.callLlm()) {
             // Pipeline tat buoc call_llm: khong goi nha cung cap -> khong co usage thuong nguon, khong
             // tru credit, khong ghi usage_logs (CLAUDE.md muc 5). Chi tra nguon cac doan tim duoc.

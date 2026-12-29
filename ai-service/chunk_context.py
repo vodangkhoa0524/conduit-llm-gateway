@@ -1,6 +1,7 @@
 """K2b: tiền tố metadata của đoạn = tên tài liệu + các cấp tiêu đề. Không gọi LLM, không tốn phí.
 
-Tiền tố chỉ dùng để LẬP CHỈ MỤC (embedding khi bật `metadata_prefix`, BM25 khi bật `bm25_metadata` ở backend).
+Tiền tố dùng cho embedding khi bật `metadata_prefix`, BM25 khi bật `bm25_metadata` và hiển thị
+vị trí trong ngữ cảnh gửi mô hình khi bật `include_location` ở backend.
 `chunk_text` gốc giữ nguyên, nên trích dẫn và vị trí (start_char, end_char) không đổi.
 
 Ví dụ: "Luật Đất đai > Chương II > Điều 12. Những hành vi bị nghiêm cấm".

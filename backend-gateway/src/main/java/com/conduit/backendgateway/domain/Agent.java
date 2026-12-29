@@ -3,6 +3,7 @@ package com.conduit.backendgateway.domain;
 import com.conduit.backendgateway.domain.enums.AgentStatus;
 import com.conduit.backendgateway.domain.enums.AgentType;
 import com.conduit.backendgateway.domain.rag.RagConfig;
+import com.conduit.backendgateway.domain.rag.RagMode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -62,11 +63,16 @@ public class Agent {
     @Column(name = "reject_reason")
     private String rejectReason;
 
-    // Cau hinh RAG (TASK-79, Flyway V4). NULL = khong dung RAG. Chi doc/ghi qua
+    // Cau hinh RAG (TASK-79, Flyway V4). NULL = agent cu chua cau hinh (truy hoi vector mac dinh cu). Chi doc/ghi qua
     // AgentRagConfigService (chu agent hoac admin); KHONG dua vao AgentResponse cong khai.
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "rag_config", columnDefinition = "jsonb")
     private RagConfig ragConfig;
+
+    // P0.4a (Flyway V18): automatic | custom, luon di cung ragConfig. NULL khi ragConfig NULL.
+    @Enumerated(EnumType.STRING)
+    @Column(name = "rag_mode", length = 16)
+    private RagMode ragMode;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

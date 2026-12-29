@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.util.UUID;
 
 /**
  * Body cua POST /agents/{id}/rag-config/retrieval-test (học từ trang "Retrieval Testing" của Dify):
@@ -15,7 +16,13 @@ import jakarta.validation.constraints.Size;
  */
 public record RetrievalTestRequest(
         @NotBlank @Size(max = RetrievalTestRequest.MAX_QUESTION_CHARS) String question,
-        @Min(1) @Max(20) @JsonProperty("top_k") Integer topK) {
+        @Min(1) @Max(20) @JsonProperty("top_k") Integer topK,
+        // P0.5C: chi tim trong tai lieu nay (phai thuoc agent, kho vector). Bo trong = nhu chat.
+        @JsonProperty("document_id") UUID documentId) {
 
     public static final int MAX_QUESTION_CHARS = 2000;
+
+    public RetrievalTestRequest(String question, Integer topK) {
+        this(question, topK, null);
+    }
 }

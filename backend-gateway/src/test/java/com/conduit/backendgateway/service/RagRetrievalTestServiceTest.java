@@ -22,6 +22,7 @@ import com.conduit.backendgateway.exception.ForbiddenActionException;
 import com.conduit.backendgateway.exception.ResourceNotFoundException;
 import com.conduit.backendgateway.rag.AiServiceClient;
 import com.conduit.backendgateway.repository.AgentRepository;
+import com.conduit.backendgateway.repository.KnowledgeBaseRepository.IndexedChunk;
 import com.conduit.backendgateway.repository.KnowledgeBaseRepository.RetrievedChunk;
 import com.conduit.backendgateway.security.UserPrincipal;
 import java.util.List;
@@ -157,7 +158,13 @@ class RagRetrievalTestServiceTest {
 
     private static com.conduit.backendgateway.repository.KnowledgeBaseRepository.ChunkMetadata meta(
             String file, int index, String text, String prefix, String headingJson, Integer start, Integer end) {
+        return meta(null, file, index, text, prefix, headingJson, start, end);
+    }
+
+    private static com.conduit.backendgateway.repository.KnowledgeBaseRepository.ChunkMetadata meta(
+            UUID document, String file, int index, String text, String prefix, String headingJson, Integer start, Integer end) {
         return new com.conduit.backendgateway.repository.KnowledgeBaseRepository.ChunkMetadata() {
+            public UUID getKnowledgeBaseId() { return document; }
             public String getSourceFile() { return file; }
             public Integer getChunkIndex() { return index; }
             public String getTextHash() { return RagRetrievalTestService.md5(text); }
@@ -166,6 +173,26 @@ class RagRetrievalTestServiceTest {
             public Integer getStartChar() { return start; }
             public Integer getEndChar() { return end; }
         };
+    }
+
+    @Test
+    void identicalFileNameIndexAndTextUseTheLocationOfTheRetrievedUpload() {
+        UUID id = UUID.randomUUID();
+        agent.setRagConfig(config(KbType.vector, 5));
+        when(agentRepository.findById(agent.getId())).thenReturn(Optional.of(agent));
+        IndexedChunk hit = mock(IndexedChunk.class);
+        when(hit.getKnowledgeBaseId()).thenReturn(id);
+        when(hit.getSourceFile()).thenReturn("law.txt");
+        when(hit.getChunkIndex()).thenReturn(1);
+        when(hit.getChunkText()).thenReturn("same");
+        when(vector.retrieve(agent.getId(), "q", 5)).thenReturn(List.of(hit));
+        when(kbRepository.findChunkMetadata(eq(agent.getId()), any(), any())).thenReturn(List.of(
+                meta(UUID.randomUUID(), "law.txt", 1, "same", "old", null, 10, 14),
+                meta(id, "law.txt", 1, "same", "current", null, 30, 34)));
+        var response = service.test(agent.getId(), principal(ownerId, UserRole.creator),
+                new RetrievalTestRequest("q", null));
+        assertThat(response.hits().get(0).context()).isEqualTo("current");
+        assertThat(response.hits().get(0).startChar()).isEqualTo(30);
     }
 
     @Test
@@ -246,5 +273,25 @@ class RagRetrievalTestServiceTest {
 
         assertThatThrownBy(() -> service.test(id, principal(ownerId, UserRole.creator),
                 new RetrievalTestRequest("x", null))).isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void aDocumentOfAnotherAgentOrABuyersAttachmentIsNotFound() {
+        agent.setRagConfig(config(KbType.vector, 5));
+        when(agentRepository.findById(agent.getId())).thenReturn(Optional.of(agent));
+        UUID doc = UUID.randomUUID();
+        var foreign = new com.conduit.backendgateway.domain.KnowledgeBase();
+        foreign.setAgentId(UUID.randomUUID());
+        var attachment = new com.conduit.backendgateway.domain.KnowledgeBase();
+        attachment.setAgentId(agent.getId());
+        attachment.setConversationId(UUID.randomUUID());
+        var request = new RetrievalTestRequest("q", null, doc);
+        for (var kb : java.util.Arrays.asList(null, foreign, attachment)) {
+            when(kbRepository.findById(doc)).thenReturn(Optional.ofNullable(kb));
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                    () -> service.test(agent.getId(), principal(ownerId, UserRole.creator), request))
+                    .isInstanceOf(com.conduit.backendgateway.exception.ResourceNotFoundException.class);
+        }
+        verify(vector, never()).retrieveInDocument(any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyInt(), any());
     }
 }

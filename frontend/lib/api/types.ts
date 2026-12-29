@@ -310,7 +310,9 @@ export interface ChunkingUsed {
 
 export interface RagConfigResponse {
   agent_id: string;
-  /** null = the agent does not use RAG. */
+  /** null together with rag_config: agent created before modes existed, never configured. */
+  mode: "automatic" | "custom" | null;
+  /** Full config in effect in both modes. null = old default retrieval over any uploaded documents. */
   rag_config: RagConfig | null;
   /** System-wide pgvector index method, read-only for creators. */
   index_method: string;

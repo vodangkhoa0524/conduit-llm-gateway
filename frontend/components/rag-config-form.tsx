@@ -50,6 +50,10 @@ export function RagConfigForm({ agentId, token }: RagConfigFormProps) {
   const [method, setMethod] = useState<ChunkingMethod>("structure");
   const [chunkSize, setChunkSize] = useState("500");
   const [overlap, setOverlap] = useState("0");
+  // Not editable here, but kept so that Automatic -> Custom (or an API-made config) saves the same chunking.
+  const [minSize, setMinSize] = useState<number | undefined>(undefined);
+  // null = follow what the server says; a value = the creator is looking at the other mode, not saved yet.
+  const [picked, setPicked] = useState<"automatic" | "custom" | null>(null);
   const [metadataPrefix, setMetadataPrefix] = useState(false);
   const [topK, setTopK] = useState("5");
   const [steps, setSteps] = useState<RagPipelineStep[]>(DEFAULT_PIPELINE);
@@ -62,6 +66,7 @@ export function RagConfigForm({ agentId, token }: RagConfigFormProps) {
     setMethod(cfg.chunking.method);
     setChunkSize(String(cfg.chunking.params.chunk_size ?? ""));
     setOverlap(String(cfg.chunking.params.overlap ?? ""));
+    setMinSize(cfg.chunking.params.min_size);
     setMetadataPrefix(cfg.chunking.params.metadata_prefix === true);
     setTopK(String(cfg.top_k));
     // Saved pipelines may lack newer modules (old 4-step configs): append them switched off, call_llm kept last.
@@ -102,6 +107,9 @@ export function RagConfigForm({ agentId, token }: RagConfigFormProps) {
     if (chunkSize !== "") params.chunk_size = Number(chunkSize);
     // Semantic chunking has no overlap (the backend rejects it).
     if (usesOverlap && overlap !== "") params.overlap = Number(overlap);
+    if (minSize !== undefined && (method === "structure" || method === "legal")) {
+      params.min_size = params.chunk_size === undefined ? minSize : Math.min(minSize, params.chunk_size);
+    }
     // Graph knowledge bases do not embed chunks in pgvector (the backend rejects the option there).
     if (metadataPrefix && kbType !== "graph") params.metadata_prefix = true;
     try {
@@ -117,9 +125,26 @@ export function RagConfigForm({ agentId, token }: RagConfigFormProps) {
       });
       setLoaded(res);
       applyConfig(res.rag_config);
+      setPicked(null);
       setMessage({ kind: "ok", text: "RAG config saved." });
     } catch (err) {
       setMessage({ kind: "error", text: errorText(err, "Failed to save RAG config.") });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleUseAutomatic() {
+    setSaving(true);
+    setMessage(null);
+    try {
+      const res = await apiFetch<RagConfigResponse>(`/agents/${agentId}/rag-config/automatic`, { method: "PUT", token });
+      setLoaded(res);
+      applyConfig(res.rag_config);
+      setPicked(null);
+      setMessage({ kind: "ok", text: "Automatic configuration is on." });
+    } catch (err) {
+      setMessage({ kind: "error", text: errorText(err, "Failed to switch to Automatic.") });
     } finally {
       setSaving(false);
     }
@@ -130,16 +155,22 @@ export function RagConfigForm({ agentId, token }: RagConfigFormProps) {
     setMessage(null);
     try {
       await apiFetch<void>(`/agents/${agentId}/rag-config`, { method: "DELETE", token });
-      setLoaded((prev) => (prev ? { ...prev, rag_config: null } : prev));
-      setMessage({ kind: "ok", text: "RAG disabled for this agent." });
+      setLoaded((prev) => (prev ? { ...prev, mode: null, rag_config: null } : prev));
+      setPicked(null);
+      setMessage({
+        kind: "ok",
+        text: "RAG config removed. Documents still listed below keep being searched with the old default (top 4 chunks): delete them to stop using them.",
+      });
     } catch (err) {
-      setMessage({ kind: "error", text: errorText(err, "Failed to disable RAG.") });
+      setMessage({ kind: "error", text: errorText(err, "Failed to remove the RAG config.") });
     } finally {
       setSaving(false);
     }
   }
 
   const enabled = loaded?.rag_config != null;
+  const savedMode = loaded?.mode ?? null;
+  const mode = picked ?? savedMode;
 
   return (
     <>
@@ -148,12 +179,54 @@ export function RagConfigForm({ agentId, token }: RagConfigFormProps) {
         <span className="mono faint">03</span>
         <span style={{ fontWeight: 500 }}>Knowledge base (RAG)</span>
         <span className="spacer" />
-        <span className={`badge ${enabled ? "badge-accent" : ""}`}>{enabled ? "enabled" : "off"}</span>
+        <span className={`badge ${enabled ? "badge-accent" : ""}`}>{savedMode ?? "not configured"}</span>
       </div>
       <p className="faint" style={{ fontSize: "var(--t-2)", margin: 0 }}>
         Can be changed in any status. Documents already uploaded are NOT re-chunked or re-indexed
         automatically: after changing the chunking method or the knowledge base type, upload the
         documents again.
+      </p>
+
+      <div>
+        <div className="label">Configuration</div>
+        <div className="seg">
+          {(["automatic", "custom"] as const).map((m) => (
+            <button key={m} type="button" className={mode === m ? "is-active" : ""} onClick={() => setPicked(m)}>
+              {m === "automatic" ? "Automatic (recommended)" : "Custom"}
+            </button>
+          ))}
+        </div>
+        <div className="faint" style={{ fontSize: "var(--t-1)", marginTop: 6 }}>
+          {mode === "automatic"
+            ? "Uses one recommended setup for every document. Upload documents below and start asking questions."
+            : mode === "custom"
+              ? "You choose the knowledge base type, chunking and pipeline steps."
+              : "This agent has no RAG config yet. Choose Automatic, or Custom to set everything yourself."}
+        </div>
+      </div>
+
+      {mode === "automatic" && (
+        <>
+          {savedMode === "automatic" && loaded?.rag_config && <ConfigSummary config={loaded.rag_config} index={loaded.index_method} />}
+          {savedMode !== "automatic" && (
+            <div className="row">
+              <button type="button" className="btn btn-primary" disabled={saving || !loaded} onClick={handleUseAutomatic}>
+                {saving ? "Saving..." : "Use Automatic"}
+              </button>
+              <span className="faint" style={{ fontSize: "var(--t-1)" }}>
+                {savedMode === "custom" ? "Replaces your saved custom settings." : ""} Uploaded documents keep their
+                current chunks.
+              </span>
+            </div>
+          )}
+        </>
+      )}
+
+      {mode === "custom" && (
+      <>
+      <p className="faint" style={{ fontSize: "var(--t-1)", margin: 0 }}>
+        Need a new upload to apply: knowledge base type, chunking method, chunk size, overlap, title and headings in the
+        embedding. Apply right away: top-k and everything in the pipeline.
       </p>
 
       <div>
@@ -263,30 +336,54 @@ export function RagConfigForm({ agentId, token }: RagConfigFormProps) {
         </p>
         <PipelineEditor steps={steps} onChange={setSteps} />
       </div>
+      </>
+      )}
 
       {message && (
         <p style={{ margin: 0, color: message.kind === "ok" ? "var(--accent)" : "var(--danger)" }}>{message.text}</p>
       )}
 
-      <div className="row">
-        <button type="submit" className="btn btn-primary" disabled={saving || !loaded}>
-          {saving ? "Saving..." : "Save RAG config"}
-        </button>
-        {enabled && (
-          <button type="button" className="btn btn-danger" disabled={saving} onClick={handleDisable}>
-            Disable RAG
+      {mode === "custom" && (
+        <div className="row">
+          <button type="submit" className="btn btn-primary" disabled={saving || !loaded}>
+            {saving ? "Saving..." : "Save RAG config"}
           </button>
-        )}
-      </div>
-      {!enabled && loaded && (
-        <p className="faint" style={{ fontSize: "var(--t-1)", margin: 0 }}>
-          Save the RAG config to enable document upload: files are chunked with the saved settings.
-        </p>
+          {enabled && (
+            <button type="button" className="btn btn-danger" disabled={saving} onClick={handleDisable}>
+              Remove RAG config
+            </button>
+          )}
+        </div>
       )}
     </form>
-    {enabled && <KnowledgeFiles agentId={agentId} token={token} />}
+    {loaded && <KnowledgeFiles agentId={agentId} token={token} config={loaded.rag_config} />}
     {enabled && <RetrievalTest agentId={agentId} token={token} />}
     </>
+  );
+}
+
+/** Read-only view of the config in effect (Automatic), so the creator can see what the backend applies. */
+function ConfigSummary({ config, index }: { config: RagConfig; index: string }) {
+  const step = (name: string) => config.pipeline.find((s) => s.step === name && s.enabled);
+  const { chunk_size, overlap } = config.chunking.params;
+  const gate = step("filter_relevance")?.params;
+  const budget = step("retrieve")?.params?.context_chars;
+  const rows: [string, string][] = [
+    ["Knowledge base", `${KB_LABELS[config.kb_type]}, index ${index}`],
+    ["Chunking", `${config.chunking.method}, up to ${chunk_size} characters, overlap ${overlap ?? 0}`],
+    ["Context", budget != null ? `up to ${budget} characters` : `top ${config.top_k} chunks`],
+    ["Relevance", gate?.max_distance != null ? `refuses when no chunk is within cosine distance ${gate.max_distance}` : "off"],
+    ["Pipeline", config.pipeline.filter((s) => s.enabled).map((s) => s.step).join(" → ")],
+  ];
+  return (
+    <div className="stack-sm" style={{ fontSize: "var(--t-1)" }}>
+      {rows.map(([label, value]) => (
+        <div key={label} className="row">
+          <span className="faint" style={{ width: 110 }}>{label}</span>
+          <span className="mono" style={{ flex: 1 }}>{value}</span>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -305,7 +402,7 @@ const STATUS_BADGE: Record<KbStatus, string> = {
  * The backend answers 202 right away and chunks + embeds (or builds the graph) in the background,
  * so the list is polled while any file is still "processing".
  */
-function KnowledgeFiles({ agentId, token }: { agentId: string; token: string | null }) {
+function KnowledgeFiles({ agentId, token, config }: { agentId: string; token: string | null; config: RagConfig | null }) {
   const [files, setFiles] = useState<KnowledgeBaseFile[] | null>(null);
   const [picked, setPicked] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -416,7 +513,12 @@ function KnowledgeFiles({ agentId, token }: { agentId: string; token: string | n
         .pdf (with a text layer) or .txt, up to 5 MB. Each file is chunked with the <b>saved</b> config above. Each
         upload adds a new copy: delete the old file before uploading a new version of it.
       </p>
-      <div className="row">
+      {!config && (
+        <p className="faint" style={{ fontSize: "var(--t-1)", margin: 0 }}>
+          Choose Automatic or save a Custom config above to upload documents.
+        </p>
+      )}
+      {config && <div className="row">
         <input
           ref={inputRef}
           className="input"
@@ -428,7 +530,7 @@ function KnowledgeFiles({ agentId, token }: { agentId: string; token: string | n
         <button type="submit" className="btn btn-primary" disabled={uploading || !picked}>
           {uploading ? "Uploading..." : "Upload"}
         </button>
-      </div>
+      </div>}
       {message && (
         <p style={{ margin: 0, color: message.kind === "ok" ? "var(--accent)" : "var(--danger)" }}>{message.text}</p>
       )}
@@ -442,6 +544,7 @@ function KnowledgeFiles({ agentId, token }: { agentId: string; token: string | n
               </span>
               <span className="faint mono" style={{ fontSize: "var(--t-1)" }} title="Knowledge base type and chunking used">
                 {chunkingLabel(f)}
+                {config && indexMismatch(f, config) ? " *" : ""}
               </span>
               <span className="faint mono" style={{ fontSize: "var(--t-1)" }}>
                 {new Date(f.created_at).toLocaleString("vi-VN")}
@@ -458,6 +561,18 @@ function KnowledgeFiles({ agentId, token }: { agentId: string; token: string | n
               </button>
             </div>
           ))}
+          {config && files.some((f) => indexMismatch(f, config) === "store") && (
+            <p style={{ fontSize: "var(--t-1)", margin: 0, color: "var(--warn)" }}>
+              Not searched: some files are stored in a different knowledge base type than the config above uses. Delete
+              and upload them again.
+            </p>
+          )}
+          {config && files.some((f) => indexMismatch(f, config) === "chunking") && (
+            <p style={{ fontSize: "var(--t-1)", margin: 0, color: "var(--warn)" }}>
+              Some files were chunked with older settings (marked *). They are still searched; delete and upload them
+              again to apply the current chunking.
+            </p>
+          )}
           {files.some((f) => f.status === "failed") && (
             <p className="faint" style={{ fontSize: "var(--t-1)", margin: 0 }}>
               Failed: the file had no extractable text, produced too many chunks, or the RAG service was unavailable.
@@ -467,6 +582,25 @@ function KnowledgeFiles({ agentId, token }: { agentId: string; token: string | n
       )}
     </form>
   );
+}
+
+/** Saved config vs. what this file was indexed with. Defaults follow ai-service (overlap 0, min_size 200). */
+function indexMismatch(f: KnowledgeBaseFile, config: RagConfig): "store" | "chunking" | null {
+  const used = f.chunking_used;
+  if (!used) return f.status === "ready" ? "chunking" : null; // before V9: unknown, assume older settings
+  const covers = used.kb_type === config.kb_type || used.kb_type === "hybrid";
+  // A hybrid config still searches a file that sits in only one of the two stores.
+  if (!covers && config.kb_type !== "hybrid") return "store";
+  const settings = (method: string | undefined, p: ChunkingParams) =>
+    JSON.stringify([
+      method ?? "fixed",
+      p.chunk_size ?? 1000,
+      p.overlap ?? 0,
+      method === "structure" || method === "legal" ? Math.min(p.min_size ?? 200, p.chunk_size ?? 1000) : null,
+      p.metadata_prefix === true,
+    ]);
+  const same = settings(used.requested_method, used.params) === settings(config.chunking.method, config.chunking.params);
+  return same && used.kb_type === config.kb_type ? null : "chunking";
 }
 
 /** "vector · auto → structure"; files uploaded before V9 have no record. */
@@ -518,9 +652,24 @@ function RetrievalTest({ agentId, token }: { agentId: string; token: string | nu
   // Empty = run the saved pipeline as is (context budget included). A value makes the backend use top-k and drop
   // the context budget, so only send it when the creator asks for it (K3: UI must match what chat and the runner use).
   const [topKOverride, setTopKOverride] = useState("");
+  // Empty = same scope as chat. Choosing a document searches only that document.
+  const [documentId, setDocumentId] = useState("");
+  const [documents, setDocuments] = useState<KnowledgeBaseFile[]>([]);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<RetrievalTestResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Loaded when the picker gets focus, so files uploaded after the page opened are listed too.
+  async function loadDocuments() {
+    try {
+      const files = await apiFetch<KnowledgeBaseFile[]>(`/agents/${agentId}/knowledge-base`, { token });
+      const ready = files.filter((f) => f.status === "ready");
+      setDocuments(ready);
+      setDocumentId((current) => (ready.some((f) => f.id === current) ? current : ""));
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.apiError.message : "Could not load documents.");
+    }
+  }
 
   async function handleRun(e: React.FormEvent) {
     e.preventDefault();
@@ -530,7 +679,11 @@ function RetrievalTest({ agentId, token }: { agentId: string; token: string | nu
       const res = await apiFetch<RetrievalTestResult>(`/agents/${agentId}/rag-config/retrieval-test`, {
         method: "POST",
         token,
-        body: { question, top_k: topKOverride.trim() === "" ? undefined : Number(topKOverride) },
+        body: {
+          question,
+          top_k: topKOverride.trim() === "" ? undefined : Number(topKOverride),
+          document_id: documentId || undefined,
+        },
       });
       setResult(res);
     } catch (err) {
@@ -577,6 +730,22 @@ function RetrievalTest({ agentId, token }: { agentId: string; token: string | nu
           {running ? "Searching..." : "Test"}
         </button>
       </div>
+      <select
+        className="input"
+        aria-label="Search scope"
+        value={documentId}
+        onFocus={loadDocuments}
+        onChange={(e) => setDocumentId(e.target.value)}
+      >
+        <option value="">All documents (same as chat)</option>
+        {documents.map((f) => (
+          <option key={f.id} value={f.id}>
+            Only {f.file_name}
+            {documents.some((o) => o.id !== f.id && o.file_name === f.file_name) &&
+              ` (uploaded ${new Date(f.created_at).toLocaleString()}, id ${f.id.slice(0, 8)})`}
+          </option>
+        ))}
+      </select>
       {error && <p style={{ margin: 0, color: "var(--danger)" }}>{error}</p>}
       {result && (
         <div className="stack-sm">

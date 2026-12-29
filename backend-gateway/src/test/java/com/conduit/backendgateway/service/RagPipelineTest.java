@@ -72,6 +72,28 @@ class RagPipelineTest {
     }
 
     @Test
+    void structuredSearchRespectsBudgetFilterAndLocationOptInInBothPaths() {
+        var options = new com.conduit.backendgateway.rag.StructuredRetrieval(true, true, true);
+        var cfg = new RagConfig(KbType.vector, null, 5, List.of(
+                new RagConfig.PipelineStep("retrieve", true, Map.of("context_chars", 500, "metadata_lookup", true,
+                        "include_location", true, "expand_references", true)),
+                new RagConfig.PipelineStep("filter_relevance", true, Map.of("max_distance", 0.67, "gate_only", false))));
+        var first = mock(com.conduit.backendgateway.repository.KnowledgeBaseRepository.IndexedChunk.class);
+        when(first.getSourceFile()).thenReturn("law.txt");
+        when(first.getChunkIndex()).thenReturn(1);
+        when(first.getDistance()).thenReturn(0.2);
+        when(first.getChunkText()).thenReturn("evidence".repeat(60));
+        when(first.getContextPrefix()).thenReturn("Chương I > Điều 1");
+        when(vector.retrieveStructured(AGENT, "Điều 1?", "Điều 1?", 20, false, false, options))
+                .thenReturn(List.of(first, chunk("next".repeat(10), "law.txt", 2)));
+        assertThat(pipeline.retrieveOnly(AGENT, cfg, "Điều 1?", null)).containsExactly(first);
+        var result = pipeline.run(AGENT, cfg, "Điều 1?");
+        assertThat(result.referenceContext()).contains("Chương I > Điều 1", "evidence").doesNotContain("next");
+        when(first.getDistance()).thenReturn(0.9);
+        assertThat(pipeline.retrieveOnly(AGENT, cfg, "Điều 1?", null)).isEmpty();
+    }
+
+    @Test
     void agentWithoutConfigKeepsTheOldVectorBehaviour() {
         when(vector.referenceContextFor(AGENT, "hoc phi?")).thenReturn("CTX");
 
@@ -298,7 +320,7 @@ class RagPipelineTest {
     @Test
     void hybridRetrievesDepthTwentyFromBothStoresAndFusesThemWithRrf() {
         when(vector.retrieve(AGENT, "x", 20)).thenReturn(List.of(chunk("v1", "a.txt", 0), chunk("v2", "a.txt", 1)));
-        when(graph.retrieve(AGENT, "x", 20)).thenReturn(List.of(chunk("g1", "a.txt", 1), chunk("g2", "b.txt", 0)));
+        when(graph.retrieve(AGENT, "x", 20)).thenReturn(List.of(chunk("v2", "a.txt", 1), chunk("g2", "b.txt", 0)));
 
         RagPipeline.Result result = pipeline.run(AGENT, config(KbType.hybrid, 3, false, true, true, true), "x");
 
@@ -542,6 +564,17 @@ class RagPipelineTest {
                 on("build_context"), on("call_llm")), "x");
 
         assertThat(result.chunks()).extracting(RetrievedChunk::getChunkText).containsExactly("file-1", "agent-1", "file-2");
+    }
+
+    @Test
+    void conversationFilesKeepTheirSlotsWithoutUndoingHeadingPriority() {
+        var options = new com.conduit.backendgateway.rag.StructuredRetrieval(true, false, false);
+        when(vector.retrieveStructured(AGENT, "x", "x", 2, false, false, options))
+                .thenReturn(List.of(chunkAt("heading", 0, 0.45), chunkAt("dense", 1, 0.2)));
+        RagPipeline p = withHandlers(List.of(), List.of((state, limit) -> List.of(chunkAt("attached", 0, 0.1))));
+        var result = p.run(AGENT, custom(KbType.vector, on("retrieve", Map.of("top_k", 2, "metadata_lookup", true)),
+                on("build_context"), on("call_llm")), "x");
+        assertThat(result.chunks()).extracting(RetrievedChunk::getChunkText).containsExactly("attached", "heading");
     }
 
     @Test
@@ -899,5 +932,39 @@ class RagPipelineTest {
         assertThat(result.chunks()).isEmpty();
         assertThat(result.grounded()).isFalse();
         assertThat(result.referenceContext()).contains(com.conduit.backendgateway.rag.ReferenceContext.NO_DOC_PHRASE);
+    }
+
+    // ---- P0.5C: document_scope ---------------------------------------------------------------------------------------
+
+    @Test
+    void documentScopeIsOffByDefaultAndFallsBackToTheConfiguredSearch() {
+        RagConfig off = custom(KbType.vector, on("retrieve", Map.of("context_chars", 5000)));
+        RagConfig scoped = custom(KbType.vector, on("retrieve", Map.of("context_chars", 5000, "document_scope", true)));
+        RetrievedChunk everywhere = chunk("any", "a.txt", 0);
+        RetrievedChunk inside = chunk("inside", "b.txt", 0);
+        when(vector.retrieve(AGENT, "q", 20)).thenReturn(List.of(everywhere));
+        var none = com.conduit.backendgateway.rag.StructuredRetrieval.OFF;
+
+        assertThat(pipeline.retrieveOnly(AGENT, off, "q", null)).containsExactly(everywhere);
+        verify(vector, never()).retrieveInDocument(any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyInt(), any());
+
+        when(vector.retrieveInDocument(AGENT, null, "q", "q", 20, none)).thenReturn(null);
+        assertThat(pipeline.retrieveOnly(AGENT, scoped, "q", null)).containsExactly(everywhere);
+
+        // Retrieval Test va Chat cung mot duong: cung doan, cung khung ngu canh.
+        when(vector.retrieveInDocument(AGENT, null, "q", "q", 20, none)).thenReturn(List.of(inside));
+        assertThat(pipeline.retrieveOnly(AGENT, scoped, "q", null)).containsExactly(inside);
+        assertThat(pipeline.run(AGENT, scoped, "q").chunks()).containsExactly(inside);
+    }
+
+    @Test
+    void anExplicitDocumentScopesTheTestEvenWhenTheOptionIsOff() {
+        UUID doc = UUID.randomUUID();
+        RetrievedChunk inside = chunk("inside", "b.txt", 0);
+        when(vector.retrieveInDocument(AGENT, doc, "q", "q", 3, com.conduit.backendgateway.rag.StructuredRetrieval.OFF))
+                .thenReturn(List.of(inside));
+
+        assertThat(pipeline.retrieveOnly(AGENT, custom(KbType.vector, on("retrieve", Map.of("top_k", 3))), "q", null, doc))
+                .containsExactly(inside);
     }
 }

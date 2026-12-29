@@ -84,18 +84,91 @@ public interface KnowledgeBaseRepository extends JpaRepository<KnowledgeBase, UU
     // TASK-75 (V5): co index HNSW va hnsw.iterative_scan = relaxed_order (application.yml), ket qua tu index
     // co the hoi sai thu tu -> sap lai o truy van ngoai, dung mau README pgvector ("+ 0" de PostgreSQL 17+
     // khong bo buoc sap xep). Khi planner khong dung index (agent nho, quet theo agent_id) ket qua van chinh xac.
+    // Vector cau hoi luon viet (SELECT CAST(...)): neu viet CAST truc tiep, khi PostgreSQL chuyen sang generic plan (cau
+    // lenh chuan bi san cua pgjdbc) thi chuoi 1.536 so bi doi sang vector LAI TREN TUNG DONG (29/12: 2,5 s thay vi 0,12 s
+    // cho agent 28.000 doan). Subquery la InitPlan, tinh dung mot lan va van dung duoc index HNSW.
     @Query(value = "WITH nearest AS MATERIALIZED ("
             + " SELECT c.chunk_text AS chunkText, c.source_file AS sourceFile,"
-            + " c.chunk_index AS chunkIndex, (c.embedding <=> CAST(:queryEmbedding AS vector)) AS distance"
+            + " c.knowledge_base_id AS knowledgeBaseId, c.context_prefix AS contextPrefix,"
+            + " c.chunk_index AS chunkIndex, (c.embedding <=> (SELECT CAST(:queryEmbedding AS vector))) AS distance"
             + " FROM kb_chunks c JOIN knowledge_bases kb ON kb.id = c.knowledge_base_id"
             + " WHERE c.agent_id = :agentId AND c.conversation_id IS NULL AND kb.status = 'ready'"
             + " ORDER BY distance"
             + " LIMIT :limit)"
-            + " SELECT chunkText, sourceFile, chunkIndex, distance FROM nearest ORDER BY distance + 0",
+            + " SELECT * FROM nearest ORDER BY distance + 0",
             nativeQuery = true)
-    List<RetrievedChunk> findNearestChunks(
+    List<IndexedChunk> findIndexedChunks(
             @Param("agentId") UUID agentId,
             @Param("queryEmbedding") String queryEmbedding,
+            @Param("limit") int limit);
+
+    default List<RetrievedChunk> findNearestChunks(UUID agentId, String queryEmbedding, int limit) {
+        return List.copyOf(findIndexedChunks(agentId, queryEmbedding, limit));
+    }
+
+    // P0.5C: doan gan nhat trong MOT tai lieu cua agent. Tap nho nen sap chinh xac (MATERIALIZED), khong qua HNSW: loc
+    // theo tai lieu tren index gan dung co the tra thieu. agent_id van la dieu kien cung (tenant isolation).
+    @Query(value = "WITH doc AS MATERIALIZED ("
+            + " SELECT c.id FROM kb_chunks c JOIN knowledge_bases kb ON kb.id = c.knowledge_base_id"
+            + " WHERE c.knowledge_base_id = :documentId AND c.agent_id = :agentId AND kb.agent_id = :agentId"
+            + " AND c.conversation_id IS NULL AND kb.conversation_id IS NULL AND kb.status = 'ready')"
+            + " SELECT c.chunk_text AS chunkText, c.source_file AS sourceFile, c.chunk_index AS chunkIndex,"
+            + " c.knowledge_base_id AS knowledgeBaseId, c.context_prefix AS contextPrefix,"
+            + " (c.embedding <=> (SELECT CAST(:queryEmbedding AS vector))) AS distance"
+            + " FROM doc JOIN kb_chunks c ON c.id = doc.id"
+            + " ORDER BY (c.embedding <=> (SELECT CAST(:queryEmbedding AS vector))) + 0, c.chunk_index LIMIT :limit",
+            nativeQuery = true)
+    List<IndexedChunk> findChunksInDocument(
+            @Param("agentId") UUID agentId, @Param("documentId") UUID documentId,
+            @Param("queryEmbedding") String queryEmbedding, @Param("limit") int limit);
+
+    // Ten tai lieu = phan dau cua tien to metadata khi MOI doan cua tai lieu cung phan dau do (chunk_context.py dat ten
+    // tai lieu len truoc cac cap tieu de); khac nhau nghia la tai lieu khong co ten, chi co tieu de muc.
+    @Query(value = "SELECT kb.id AS id, kb.file_name AS fileName,"
+            + " CASE WHEN count(*) = count(c.context_prefix)"
+            + " AND min(split_part(c.context_prefix, ' > ', 1)) = max(split_part(c.context_prefix, ' > ', 1))"
+            + " THEN min(split_part(c.context_prefix, ' > ', 1)) END AS title"
+            + " FROM knowledge_bases kb JOIN kb_chunks c ON c.knowledge_base_id = kb.id"
+            + " WHERE kb.agent_id = :agentId AND c.agent_id = :agentId AND kb.conversation_id IS NULL"
+            + " AND c.conversation_id IS NULL AND kb.status = 'ready' GROUP BY kb.id, kb.file_name",
+            nativeQuery = true)
+    List<DocumentTitle> findDocumentTitles(@Param("agentId") UUID agentId);
+
+    interface DocumentTitle {
+        UUID getId();
+
+        String getFileName();
+
+        String getTitle();
+    }
+
+    // Match only heading identifiers, never references in the body. For an unscoped query we
+    // abstain from boosting ambiguous identifiers shared by several documents. Rank the small
+    // materialized set exactly, so a selective filter cannot starve an approximate index scan.
+    @Query(value = """
+            WITH matched AS MATERIALIZED (
+                SELECT c.id, c.knowledge_base_id
+                FROM kb_chunks c JOIN knowledge_bases kb ON kb.id = c.knowledge_base_id
+                WHERE c.agent_id = :agentId AND kb.agent_id = :agentId
+                  AND c.conversation_id IS NULL AND kb.conversation_id IS NULL AND kb.status = 'ready'
+                  AND (CAST(:documentId AS uuid) IS NULL OR c.knowledge_base_id = :documentId)
+                  AND EXISTS (
+                      SELECT 1 FROM jsonb_array_elements_text(
+                          CASE WHEN jsonb_typeof(c.chunk_metadata -> 'heading_path') = 'array'
+                               THEN c.chunk_metadata -> 'heading_path' ELSE CAST('[]' AS jsonb) END
+                      ) AS path(heading) WHERE normalize(heading, NFC) ~* :pattern
+                  )
+            )
+            SELECT c.knowledge_base_id AS knowledgeBaseId, c.context_prefix AS contextPrefix,
+                   c.source_file AS sourceFile, c.chunk_index AS chunkIndex, c.chunk_text AS chunkText,
+                   (c.embedding <=> (SELECT CAST(:queryEmbedding AS vector))) AS distance
+            FROM matched m JOIN kb_chunks c ON c.id = m.id
+            WHERE (SELECT count(DISTINCT knowledge_base_id) FROM matched) = 1
+            ORDER BY (c.embedding <=> (SELECT CAST(:queryEmbedding AS vector))) + 0, c.chunk_index LIMIT :limit
+            """, nativeQuery = true)
+    List<IndexedChunk> findHeadingChunks(
+            @Param("agentId") UUID agentId, @Param("documentId") UUID documentId,
+            @Param("pattern") String pattern, @Param("queryEmbedding") String queryEmbedding,
             @Param("limit") int limit);
 
     // K2a: top doan theo BM25 Okapi (k1 = 1,2, b = 0,75, IDF = ln(1 + (N - df + 0,5) / (df + 0,5))) tren kho cua MOT
@@ -125,7 +198,8 @@ public interface KnowledgeBaseRepository extends JpaRepository<KnowledgeBase, UU
             + " FROM hits h JOIN df f ON f.lexeme = h.lexeme CROSS JOIN stats s GROUP BY h.id),"
             + " top AS MATERIALIZED (SELECT id, score FROM scored WHERE score > 0 ORDER BY score DESC, id LIMIT :limit)"
             + " SELECT c.chunk_text AS chunkText, c.source_file AS sourceFile, c.chunk_index AS chunkIndex,"
-            + " (c.embedding <=> CAST(:queryEmbedding AS vector)) AS distance, t.score AS score"
+            + " c.knowledge_base_id AS knowledgeBaseId, c.context_prefix AS contextPrefix,"
+            + " (c.embedding <=> (SELECT CAST(:queryEmbedding AS vector))) AS distance, t.score AS score"
             + " FROM top t JOIN kb_chunks c ON c.id = t.id ORDER BY t.score DESC, c.id",
             nativeQuery = true)
     List<LexicalChunk> findBm25Chunks(
@@ -145,20 +219,21 @@ public interface KnowledgeBaseRepository extends JpaRepository<KnowledgeBase, UU
     // hai lop): conversationId lay tu hoi thoai DA kiem chu so huu o ChatService. Hoi thoai chi co toi da 5 file,
     // 200 doan moi file -> quet chinh xac theo index conversation_id, khong qua HNSW.
     @Query(value = "SELECT c.chunk_text AS chunkText, c.source_file AS sourceFile, c.chunk_index AS chunkIndex,"
-            + " (c.embedding <=> CAST(:queryEmbedding AS vector)) AS distance"
+            + " c.knowledge_base_id AS knowledgeBaseId, c.context_prefix AS contextPrefix,"
+            + " (c.embedding <=> (SELECT CAST(:queryEmbedding AS vector))) AS distance"
             + " FROM kb_chunks c JOIN knowledge_bases kb ON kb.id = c.knowledge_base_id"
             + " WHERE c.conversation_id = :conversationId AND c.agent_id = :agentId AND kb.status = 'ready'"
             + " ORDER BY distance LIMIT :limit",
             nativeQuery = true)
-    List<RetrievedChunk> findNearestAttachmentChunks(
+    List<IndexedChunk> findNearestAttachmentChunks(
             @Param("conversationId") UUID conversationId,
             @Param("agentId") UUID agentId,
             @Param("queryEmbedding") String queryEmbedding,
             @Param("limit") int limit);
 
-    // K5: metadata cua cac doan vua truy hoi (man hinh thu truy hoi). Ghep o Java theo tep + so doan + md5 noi dung
-    // (tep trung ten van phan biet duoc). Loc agent_id, khong lay tep dinh kem hoi thoai (tenant isolation).
+    // K5: use the upload ID when available, with the legacy file + index + hash key for old projections.
     @Query(value = "SELECT c.source_file AS sourceFile, c.chunk_index AS chunkIndex, md5(c.chunk_text) AS textHash,"
+            + " c.knowledge_base_id AS knowledgeBaseId,"
             + " c.context_prefix AS contextPrefix, CAST(c.chunk_metadata -> 'heading_path' AS text) AS headingPath,"
             + " c.start_char AS startChar, c.end_char AS endChar"
             + " FROM kb_chunks c WHERE c.agent_id = :agentId AND c.conversation_id IS NULL"
@@ -170,6 +245,8 @@ public interface KnowledgeBaseRepository extends JpaRepository<KnowledgeBase, UU
             @Param("files") java.util.Collection<String> files);
 
     interface ChunkMetadata {
+        UUID getKnowledgeBaseId();
+
         String getSourceFile();
 
         Integer getChunkIndex();
@@ -194,10 +271,22 @@ public interface KnowledgeBaseRepository extends JpaRepository<KnowledgeBase, UU
         Integer getChunkIndex();
 
         Double getDistance();
+
+        /** Upload chua doan nay; null khi nguon khong biet (xem rag/ChunkIdentity). */
+        default UUID getKnowledgeBaseId() {
+            return null;
+        }
+    }
+
+    /** Metadata belongs to this exact vector row, including when different uploads have the same name. */
+    interface IndexedChunk extends RetrievedChunk {
+        UUID getKnowledgeBaseId();
+
+        String getContextPrefix();
     }
 
     /** K2a: doan tim bang BM25; distance van la cosine, score la diem BM25. */
-    interface LexicalChunk extends RetrievedChunk {
+    interface LexicalChunk extends IndexedChunk {
         Double getScore();
     }
 }

@@ -36,6 +36,9 @@ public final class PipelineState {
     private boolean relevanceFiltered;
     private boolean bm25;
     private boolean bm25Metadata;
+    private StructuredRetrieval structured = StructuredRetrieval.OFF;
+    private boolean documentScope;
+    private UUID documentId;
     private List<RetrievedChunk> filteredOut = List.of();
     private final java.util.Map<String, Double> cosineByKey = new java.util.HashMap<>();
     private final java.util.Set<String> graphKeys = new java.util.HashSet<>();
@@ -163,12 +166,26 @@ public final class PipelineState {
         this.filteredOut = filteredOut == null ? List.of() : filteredOut;
     }
 
-    /**
-     * Khoa doan dung chung giua cac nguon: (file, so doan). File nguoi dung dinh kem (K3) co tien to rieng: ten file
-     * do nguoi dung dat, co the trung ten file cua agent, khong duoc lay nham khoang cach cosine cua nhau.
-     */
+    /** Khoa doan dung chung giua cac nguon, xem {@link ChunkIdentity}. */
     public static String key(RetrievedChunk c) {
-        return (c instanceof AttachmentChunk ? "attachment:" : "") + c.getSourceFile() + "\0" + c.getChunkIndex();
+        return ChunkIdentity.of(c);
+    }
+
+    // Truy hoi LOI: kho cua agent (nguon chinh) hoac nguon them (file dinh kem).
+    private boolean agentSourceFailed;
+    private boolean extraSourceFailed;
+
+    public void markAgentSourceFailed() {
+        this.agentSourceFailed = true;
+    }
+
+    public void markExtraSourceFailed() {
+        this.extraSourceFailed = true;
+    }
+
+    /** Khong duoc tra loi: kho cua agent loi, hoac nguon them loi va khong con doan nao. */
+    public boolean retrievalFailed() {
+        return agentSourceFailed || (extraSourceFailed && chunks.isEmpty());
     }
 
     /**
@@ -200,6 +217,32 @@ public final class PipelineState {
 
     public void setBm25Metadata(boolean bm25Metadata) {
         this.bm25Metadata = bm25Metadata;
+    }
+
+    /** P0.5C: retrieve dat {@code document_scope = true} - cau hoi goi ten mot tai lieu thi chi tim trong tai lieu do. */
+    public boolean documentScope() {
+        return documentScope;
+    }
+
+    public void setDocumentScope(boolean documentScope) {
+        this.documentScope = documentScope;
+    }
+
+    /** Tai lieu nguoi dung chon ro rang (da kiem thuoc agent); null = khong chon. Thang nhan dien theo ten. */
+    public UUID documentId() {
+        return documentId;
+    }
+
+    public void setDocumentId(UUID documentId) {
+        this.documentId = documentId;
+    }
+
+    public StructuredRetrieval structured() {
+        return structured;
+    }
+
+    public void setStructured(StructuredRetrieval structured) {
+        this.structured = structured;
     }
 
     /** false khi call_llm tat: ChatService khong goi nha cung cap, chi tra nguon cac doan tim duoc. */

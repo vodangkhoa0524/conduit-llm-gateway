@@ -271,14 +271,16 @@ echo "$BODY" | grep -q "$INSTR_SECRET" && check "D8: owner GET /agents/mine incl
 RAG_URL="$BASE/agents/$AGENT_ID/rag-config"
 RESP=$(curl -s -w "\n%{http_code}" "$RAG_URL" -H "Authorization: Bearer $CREATOR_ACCESS")
 split_body_code "$RESP"
-check "RAG: owner GET rag-config (chua cau hinh) -> 200" "200" "$CODE" "$BODY"
-echo "$BODY" | grep -q '"rag_config":null' && check "RAG: chua cau hinh -> rag_config null" "true" "true" "" || check "RAG: chua cau hinh -> rag_config null" "true" "false" "$BODY"
+check "RAG: owner GET rag-config (agent moi) -> 200" "200" "$CODE" "$BODY"
+# P0.4a: agent moi co san cau hinh Automatic (structure-500), khong can mo form.
+echo "$BODY" | grep -q '"mode":"automatic".*"method":"structure"' && check "RAG: agent moi o che do automatic" "true" "true" "" || check "RAG: agent moi o che do automatic" "true" "false" "$BODY"
 
 RAG_BODY='{"kb_type":"vector","chunking":{"method":"recursive","params":{"chunk_size":800,"overlap":100}},"top_k":4,"pipeline":[{"step":"analyze_query","enabled":true}]}'
 RESP=$(http PUT "$RAG_URL" "$RAG_BODY" -H "Authorization: Bearer $CREATOR_ACCESS")
 split_body_code "$RESP"
 check "RAG: owner PUT rag-config tren agent published -> 200" "200" "$CODE" "$BODY"
 echo "$BODY" | grep -q '"step":"call_llm","enabled":true' && check "RAG: pipeline duoc dien du buoc mac dinh" "true" "true" "" || check "RAG: pipeline duoc dien du buoc mac dinh" "true" "false" "$BODY"
+echo "$BODY" | grep -q '"mode":"custom"' && check "RAG: PUT rag-config chuyen sang custom" "true" "true" "" || check "RAG: PUT rag-config chuyen sang custom" "true" "false" "$BODY"
 echo "$BODY" | grep -q '"index_method"' && check "RAG: tra index_method cap he thong" "true" "true" "" || check "RAG: tra index_method cap he thong" "true" "false" "$BODY"
 
 RESP=$(curl -s -w "\n%{http_code}" "$RAG_URL" -H "Authorization: Bearer $CREATOR_ACCESS")

@@ -1,6 +1,7 @@
 package com.conduit.backendgateway.rag;
 
 import com.conduit.backendgateway.repository.KnowledgeBaseRepository.RetrievedChunk;
+import com.conduit.backendgateway.repository.KnowledgeBaseRepository.IndexedChunk;
 import com.conduit.backendgateway.websearch.WebResult;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -160,10 +161,14 @@ public final class ReferenceContext {
      * sau khoi ngu canh. false = khung goc (TASK-57b), y het truoc day.
      */
     public static String format(List<RetrievedChunk> chunks, boolean hardened) {
+        return format(chunks, hardened, false);
+    }
+
+    public static String format(List<RetrievedChunk> chunks, boolean hardened, boolean includeLocation) {
         if (chunks == null || chunks.isEmpty()) {
             return null;
         }
-        return excerpts(chunks, hardened) + "\n" + ANSWER_CONTRACT;
+        return excerpts(chunks, hardened, includeLocation) + "\n" + ANSWER_CONTRACT;
     }
 
     /** True khi ngu canh da gui co yeu cau dong STATUS (co doan lien quan, hoac nhanh khong co doan). */
@@ -173,7 +178,7 @@ public final class ReferenceContext {
     }
 
     /** Khung du lieu (header, cac doan, cau nhac ban (b)), chua co hop dong tra loi. */
-    private static String excerpts(List<RetrievedChunk> chunks, boolean hardened) {
+    private static String excerpts(List<RetrievedChunk> chunks, boolean hardened, boolean includeLocation) {
         StringBuilder sb = new StringBuilder(hardened ? HEADER_HARDENED : HEADER);
         if (chunks.stream().anyMatch(c -> c instanceof AttachmentChunk)) {
             sb.append(ATTACHMENT_NOTE);
@@ -181,6 +186,12 @@ public final class ReferenceContext {
         sb.append("\n<reference_context>\n");
         for (RetrievedChunk chunk : chunks) {
             String text = neutralise(chunk.getChunkText());
+            if (includeLocation && chunk instanceof IndexedChunk indexed) {
+                String location = neutralise(indexed.getContextPrefix()).strip();
+                if (!location.isEmpty()) {
+                    text = "Vị trí: " + location + "\n" + text;
+                }
+            }
             sb.append("<excerpt source=\"").append(attribute(chunk.getSourceFile()))
                     .append("\" index=\"").append(chunk.getChunkIndex()).append("\"")
                     .append(chunk instanceof AttachmentChunk ? " origin=\"" + ORIGIN_CONVERSATION + "\"" : "")
@@ -203,7 +214,7 @@ public final class ReferenceContext {
             return NO_RELEVANT_CONTEXT;
         }
         return NO_RELEVANT_CONTEXT + "\nCác đoạn gần nhất dưới đây có độ liên quan THẤP, chỉ để biết tài liệu nói về chủ đề gì:\n"
-                + excerpts(low, hardened);
+                + excerpts(low, hardened, false);
     }
 
     /** K2: khoi bo nho dai han; null khi khong co muc nao. Moi muc mot dong, the khung trong noi dung bi go. */

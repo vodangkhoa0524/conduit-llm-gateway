@@ -5,16 +5,20 @@ import com.conduit.backendgateway.domain.rag.KbType;
 import com.conduit.backendgateway.domain.rag.RagConfig;
 import com.conduit.backendgateway.domain.rag.RagConfigOptions;
 import com.conduit.backendgateway.rag.AiServiceClient;
+import com.conduit.backendgateway.rag.ChunkIdentity;
 import com.conduit.backendgateway.rag.PipelineState;
 import com.conduit.backendgateway.rag.PipelineStepHandler;
 import com.conduit.backendgateway.rag.QueryRewrite;
 import com.conduit.backendgateway.rag.ReferenceContext;
 import com.conduit.backendgateway.rag.RetrievalSource;
+import com.conduit.backendgateway.rag.RetrievalUnavailableException;
 import com.conduit.backendgateway.rag.RrfFusion;
+import com.conduit.backendgateway.rag.StructuredRetrieval;
 import com.conduit.backendgateway.repository.KnowledgeBaseRepository.RetrievedChunk;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,13 +54,25 @@ public class RagPipeline {
 
     /** Toi da so doan khi lay theo ngan sach ky tu (quy tac TASK-76b). */
     static final int MAX_BUDGET_CHUNKS = 20;
+    /** Tran cua retrieve.params.max_chunks; muon qua 20 doan phai dat ro tham so nay. */
+    static final int MAX_CHUNKS_CEILING = 40;
 
     /**
      * grounded: true = ngu canh co doan lien quan; false = agent co tai lieu nhung khong doan nao du lien quan;
      * null = khong dung RAG hoac khong xac dinh (xem messages.grounded, V8).
      */
     public record Result(String referenceContext, boolean callLlm, List<RetrievedChunk> chunks, String languageHint,
-            Boolean grounded, List<RetrievedChunk> nearestLow) {
+            Boolean grounded, List<RetrievedChunk> nearestLow, boolean retrievalFailed) {
+        public Result(String referenceContext, boolean callLlm, List<RetrievedChunk> chunks, String languageHint,
+                Boolean grounded, List<RetrievedChunk> nearestLow) {
+            this(referenceContext, callLlm, chunks, languageHint, grounded, nearestLow, false);
+        }
+
+        /** Truy hoi loi: ben goi khong duoc goi LLM. */
+        public static Result unavailable() {
+            return new Result(null, false, List.of(), null, null, List.of(), true);
+        }
+
         public Result(String referenceContext, boolean callLlm, List<RetrievedChunk> chunks) {
             this(referenceContext, callLlm, chunks, null, null, List.of());
         }
@@ -170,13 +186,20 @@ public class RagPipeline {
         if (config == null) {
             PipelineState probe = new PipelineState(agentId, DEFAULT_CONFIG, question, history, userId, conversationId);
             if (!hasExtraContent(probe)) {
-                return Result.legacy(vectorRetrieval.referenceContextFor(agentId, question));
+                try {
+                    return Result.legacy(vectorRetrieval.referenceContextFor(agentId, question));
+                } catch (RetrievalUnavailableException e) {
+                    return Result.unavailable();
+                }
             }
             config = DEFAULT_CONFIG;
         }
         PipelineState state = new PipelineState(agentId, config, question, history, userId, conversationId);
         state.setCallLlm(stepEnabled(config, "call_llm", true));
         execute(state, config, null, false);
+        if (state.retrievalFailed()) {
+            return Result.unavailable();
+        }
         return new Result(state.referenceContext(), state.callLlm(), state.chunks(), state.languageHint(),
                 state.grounded(), state.filteredOut());
     }
@@ -187,11 +210,22 @@ public class RagPipeline {
      * Cau hinh null = vector nhu agent chua co cau hinh. topKOverride null = top_k cua cau hinh.
      */
     public List<RetrievedChunk> retrieveOnly(UUID agentId, RagConfig config, String question, Integer topKOverride) {
-        if (config == null) {
+        return retrieveOnly(agentId, config, question, topKOverride, null);
+    }
+
+    /** {@code documentId}: tai lieu creator chon de thu, DA kiem thuoc agent; null = nhu chat. */
+    public List<RetrievedChunk> retrieveOnly(UUID agentId, RagConfig config, String question, Integer topKOverride,
+            UUID documentId) {
+        if (config == null && documentId == null) {
             return vectorRetrieval.retrieve(agentId, question, topKOverride);
         }
-        PipelineState state = new PipelineState(agentId, config, question, List.of());
+        PipelineState state = new PipelineState(agentId, config == null ? DEFAULT_CONFIG : config, question, List.of());
+        state.setDocumentId(documentId);
+        config = state.config();
         execute(state, config, topKOverride, true);
+        if (state.retrievalFailed()) {
+            throw new RetrievalUnavailableException("Knowledge base retrieval failed", null);
+        }
         return state.chunks();
     }
 
@@ -218,6 +252,9 @@ public class RagPipeline {
                 handler.apply(state, params);
             } catch (RuntimeException e) {
                 log.warn("RAG pipeline step {} failed, continuing", name, e);
+                if (name.equals("retrieve")) {
+                    state.markAgentSourceFailed();
+                }
             }
         }
     }
@@ -259,21 +296,34 @@ public class RagPipeline {
         Integer contextChars = intParam(params, "context_chars");
         RagConfig config = state.config();
         int topK = topKParam != null ? topKParam : config != null && config.topK() != null ? config.topK() : defaultTopK;
-        int limit = contextChars != null ? MAX_BUDGET_CHUNKS : topK;
+        Integer maxChunksParam = intParam(params, "max_chunks");
+        int maxChunks = maxChunksParam != null ? Math.min(maxChunksParam, MAX_CHUNKS_CEILING) : MAX_BUDGET_CHUNKS;
+        int limit = contextChars != null ? maxChunks : topK;
         state.setBm25(Boolean.TRUE.equals(params.get("bm25")));
         state.setBm25Metadata(Boolean.TRUE.equals(params.get("bm25_metadata")));
+        state.setStructured(StructuredRetrieval.from(params));
+        state.setDocumentScope(Boolean.TRUE.equals(params.get("document_scope")));
 
         List<RetrievedChunk> merged = new ArrayList<>();
+        List<RetrievedChunk> agentRanking = List.of();
         int used = 0;
         for (RetrievalSource source : sources) {
             List<RetrievedChunk> got;
             try {
                 got = source.retrieve(state, limit);
             } catch (RuntimeException e) {
-                log.warn("RAG retrieval source {} failed, ignored", source.getClass().getSimpleName(), e);
+                log.warn("RAG retrieval source {} failed", source.getClass().getSimpleName(), e);
+                if (source == sources.get(0)) {
+                    state.markAgentSourceFailed();
+                } else {
+                    state.markExtraSourceFailed();
+                }
                 continue;
             }
             if (got != null && !got.isEmpty()) {
+                if (source == sources.get(0)) {
+                    agentRanking = got;
+                }
                 merged.addAll(got);
                 used++;
             }
@@ -281,20 +331,32 @@ public class RagPipeline {
         if (used > 1) {
             // Nhieu nguon: gop theo khoang cach tang dan (null cuoi), cat theo gioi han.
             merged.sort(Comparator.comparing(RetrievedChunk::getDistance, Comparator.nullsLast(Comparator.naturalOrder())));
+            // Cosine determines the slots for each source. Preserve the agent's BM25/heading order
+            // within its own slots when conversation attachments also return candidates.
+            if (!agentRanking.isEmpty()) {
+                var agentHits = new IdentityHashMap<RetrievedChunk, Boolean>();
+                agentRanking.forEach(c -> agentHits.put(c, true));
+                var ordered = agentRanking.iterator();
+                merged.replaceAll(c -> agentHits.containsKey(c) && ordered.hasNext() ? ordered.next() : c);
+            }
         }
         if (merged.size() > limit) {
             merged = new ArrayList<>(merged.subList(0, limit));
         }
-        state.setChunks(contextChars != null ? withinBudget(merged, contextChars) : merged);
+        state.setChunks(contextChars != null ? withinBudget(merged, contextChars, maxChunks) : merged);
     }
 
-    /** Quy tac TASK-76b: luon lay doan dau, dung khi doan ke tiep lam vuot ngan sach, toi da MAX_BUDGET_CHUNKS doan. */
+    /** Quy tac TASK-76b: luon lay doan dau, dung khi doan ke tiep lam vuot ngan sach, toi da {@code maxChunks} doan. */
     static List<RetrievedChunk> withinBudget(List<RetrievedChunk> chunks, int budgetChars) {
+        return withinBudget(chunks, budgetChars, MAX_BUDGET_CHUNKS);
+    }
+
+    static List<RetrievedChunk> withinBudget(List<RetrievedChunk> chunks, int budgetChars, int maxChunks) {
         List<RetrievedChunk> out = new ArrayList<>();
         int total = 0;
         for (RetrievedChunk c : chunks) {
             int len = c.getChunkText() == null ? 0 : c.getChunkText().length();
-            if (!out.isEmpty() && (total + len > budgetChars || out.size() >= MAX_BUDGET_CHUNKS)) {
+            if (!out.isEmpty() && (total + len > budgetChars || out.size() >= maxChunks)) {
                 break;
             }
             out.add(c);
@@ -310,13 +372,38 @@ public class RagPipeline {
         String query = state.query();
         switch (type) {
             case graph:
-                return rememberGraph(state, graphRetrieval.retrieve(agentId, query, limit));
+                return rememberGraph(state, graphRetrieval.retrieve(agentId, query, Math.min(limit, GRAPH_MAX_TOP_K)));
             case hybrid:
-                // Moi ben loi tra danh sach rong (hanh vi san co cua hai service) nen hybrid tu lui ve ben con lai.
-                List<RetrievedChunk> vector = rememberCosine(state, vectorRetrieval.retrieve(agentId, query, HYBRID_DEPTH));
-                List<RetrievedChunk> graph = rememberGraph(state, graphRetrieval.retrieve(agentId, query, HYBRID_DEPTH));
+                // Mot nhanh loi thi dung nhanh con lai; nhanh con lai cung rong thi khong biet co tai lieu hay khong -> loi.
+                List<RetrievedChunk> vector = List.of();
+                List<RetrievedChunk> graph = List.of();
+                RetrievalUnavailableException failure = null;
+                try {
+                    vector = rememberCosine(state, vectorRetrieval.retrieve(agentId, query, HYBRID_DEPTH));
+                } catch (RetrievalUnavailableException e) {
+                    failure = e;
+                }
+                try {
+                    graph = rememberGraph(state, graphRetrieval.retrieve(agentId, query, HYBRID_DEPTH));
+                } catch (RetrievalUnavailableException e) {
+                    failure = e;
+                }
+                if (failure != null && vector.isEmpty() && graph.isEmpty()) {
+                    throw failure;
+                }
                 return RrfFusion.fuse(vector, graph, limit);
             default:
+                if (state.documentScope() || state.documentId() != null) {
+                    List<RetrievedChunk> scoped = vectorRetrieval.retrieveInDocument(agentId, state.documentId(),
+                            state.question(), query, limit, state.structured());
+                    if (scoped != null) {
+                        return scoped;
+                    }
+                }
+                if (!state.structured().equals(StructuredRetrieval.OFF)) {
+                    return vectorRetrieval.retrieveStructured(agentId, state.question(), query, limit,
+                            state.bm25(), state.bm25Metadata(), state.structured());
+                }
                 if (state.bm25()) {
                     // K2a: vector + BM25 qua RRF. Doan gop giu cosine that lam distance nen KHONG ghi cosineByKey (khoa
                     // file + so doan co the trung giua hai file cung ten); filter_relevance doc thang distance.
@@ -340,6 +427,7 @@ public class RagPipeline {
 
     private static List<RetrievedChunk> rememberGraph(PipelineState state, List<RetrievedChunk> chunks) {
         if (chunks != null) {
+            // Doan graph thieu id: khoa la khoa noi dung, filter_relevance doi chieu ca hai kieu khoa.
             chunks.forEach(c -> state.graphKeys().add(PipelineState.key(c)));
         }
         return chunks;
@@ -347,6 +435,9 @@ public class RagPipeline {
 
     /** Do sau moi danh sach khi gop hybrid: nhu thi nghiem TASK-82 (moi danh sach 20 doan dau). */
     static final int HYBRID_DEPTH = 20;
+
+    /** ai-service /graph/query chi nhan top_k toi da 20. */
+    static final int GRAPH_MAX_TOP_K = 20;
 
     // ---- module filter_relevance -----------------------------------------------------------------------------
 
@@ -363,7 +454,8 @@ public class RagPipeline {
         for (RetrievedChunk c : before) {
             String key = PipelineState.key(c);
             Double cosine = state.cosineByKey().containsKey(key) ? state.cosineByKey().get(key) : c.getDistance();
-            boolean relevant = state.graphKeys().contains(key) || cosine == null || cosine <= max;
+            boolean relevant = state.graphKeys().contains(key) || state.graphKeys().contains(ChunkIdentity.byContent(c))
+                    || cosine == null || cosine <= max;
             (relevant ? kept : dropped).add(c);
         }
         boolean gateOnly = params.get("gate_only") instanceof Boolean b ? b : defaultGateOnly;
@@ -416,7 +508,8 @@ public class RagPipeline {
 
     private void buildDocumentContext(PipelineState state) {
         if (!state.chunks().isEmpty()) {
-            state.setReferenceContext(ReferenceContext.format(state.chunks(), hardenedContext));
+            state.setReferenceContext(ReferenceContext.format(state.chunks(), hardenedContext,
+                    state.structured().location()));
             state.setGrounded(true);
             return;
         }

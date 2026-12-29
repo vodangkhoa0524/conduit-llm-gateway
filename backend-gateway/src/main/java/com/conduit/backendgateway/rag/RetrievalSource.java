@@ -11,7 +11,7 @@ import java.util.List;
  */
 public interface RetrievalSource {
 
-    /** Toi da {@code limit} doan, gan nhat truoc; danh sach rong khi khong co gi. Khong nem loi ra ngoai. */
+    /** Toi da {@code limit} doan, gan nhat truoc; danh sach rong khi khong co gi. Loi thi NEM, khong tra rong. */
     List<RetrievedChunk> retrieve(PipelineState state, int limit);
 
     /**

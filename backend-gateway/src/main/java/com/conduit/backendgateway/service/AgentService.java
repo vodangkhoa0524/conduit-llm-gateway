@@ -46,6 +46,8 @@ public class AgentService {
         }
         agent.setPriceVnd(request.priceVnd());
         agent.setDefaultCreditGranted(request.defaultCreditGranted());
+        // P0.4a: agent moi co san cau hinh RAG, nen nap, thu truy hoi va chat dung chung mot cau hinh ngay tu file dau.
+        AgentRagConfigService.applyAutomatic(agent);
         return AgentResponse.withInstructions(agentRepository.saveAndFlush(agent));
     }
 

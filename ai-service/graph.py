@@ -274,7 +274,7 @@ class GraphStore:
             direct = session.run(
                 "MATCH (e:Entity {agent_id: $agent_id}) WHERE e.key IN $keys "
                 "MATCH (c:Chunk {agent_id: $agent_id})-[:MENTIONS]->(e) "
-                "RETURN e.key AS key, c.id AS id, c.text AS text, c.source AS source, c.idx AS idx",
+                "RETURN e.key AS key, c.id AS id, c.text AS text, c.source AS source, c.idx AS idx, c.kb_id AS kb",
                 agent_id=agent_id, keys=keys)
             rows = list(direct)
             df: dict[str, int] = {}
@@ -284,23 +284,23 @@ class GraphStore:
             hits: dict[str, dict] = {}
             for row in rows:
                 hit = hits.setdefault(row["id"], {"score": 0.0, "matched": 0, "text": row["text"],
-                                                 "source": row["source"], "idx": row["idx"]})
+                                                 "source": row["source"], "idx": row["idx"], "kb": row["kb"]})
                 hit["score"] += idf[row["key"]]
                 hit["matched"] += 1
             neighbours = session.run(
                 "MATCH (e:Entity {agent_id: $agent_id}) WHERE e.key IN $keys "
                 "MATCH (e)-[:RELATES]-(n:Entity {agent_id: $agent_id}) "
                 "MATCH (c:Chunk {agent_id: $agent_id})-[:MENTIONS]->(n) "
-                "RETURN DISTINCT e.key AS key, c.id AS id, c.text AS text, c.source AS source, c.idx AS idx",
+                "RETURN DISTINCT e.key AS key, c.id AS id, c.text AS text, c.source AS source, c.idx AS idx, c.kb_id AS kb",
                 agent_id=agent_id, keys=keys)
             for row in neighbours:
                 hit = hits.setdefault(row["id"], {"score": 0.0, "matched": 0, "text": row["text"],
-                                                 "source": row["source"], "idx": row["idx"]})
+                                                 "source": row["source"], "idx": row["idx"], "kb": row["kb"]})
                 hit["score"] += NEIGHBOUR_WEIGHT * idf.get(row["key"], 0.0)
         ranked = sorted(hits.values(), key=lambda h: (-round(h["score"], 9), -h["matched"], h["source"] or "", h["idx"]))
         return [
             {"chunk_text": h["text"], "source_file": h["source"], "chunk_index": h["idx"],
-             "distance": round(1.0 / (1 + h["score"]), 4)}
+             "knowledge_base_id": h["kb"], "distance": round(1.0 / (1 + h["score"]), 4)}
             for h in ranked[:top_k]
         ]
 
@@ -319,21 +319,23 @@ class GraphStore:
             )
             direct = session.run(
                 seeds + "MATCH (c:Chunk {agent_id: $agent_id})-[:MENTIONS]->(e) "
-                "RETURN DISTINCT c.id AS id, c.text AS text, c.source AS source, c.idx AS idx", **params)
+                "RETURN DISTINCT c.id AS id, c.text AS text, c.source AS source, c.idx AS idx, c.kb_id AS kb", **params)
             for row in direct:
-                scores[row["id"]] = {"score": 2, "text": row["text"], "source": row["source"], "idx": row["idx"]}
+                scores[row["id"]] = {"score": 2, "text": row["text"], "source": row["source"], "idx": row["idx"],
+                                     "kb": row["kb"]}
             neighbours = session.run(
                 seeds + "MATCH (e)-[:RELATES]-(n:Entity {agent_id: $agent_id}) "
                 "MATCH (c:Chunk {agent_id: $agent_id})-[:MENTIONS]->(n) "
-                "RETURN DISTINCT c.id AS id, c.text AS text, c.source AS source, c.idx AS idx", **params)
+                "RETURN DISTINCT c.id AS id, c.text AS text, c.source AS source, c.idx AS idx, c.kb_id AS kb", **params)
             for row in neighbours:
                 hit = scores.setdefault(
-                    row["id"], {"score": 0, "text": row["text"], "source": row["source"], "idx": row["idx"]})
+                    row["id"], {"score": 0, "text": row["text"], "source": row["source"], "idx": row["idx"],
+                                "kb": row["kb"]})
                 hit["score"] += 1
         ranked = sorted(scores.values(), key=lambda h: (-h["score"], h["source"] or "", h["idx"]))[:top_k]
         return [
             {"chunk_text": h["text"], "source_file": h["source"], "chunk_index": h["idx"],
-             "distance": round(1.0 / (1 + h["score"]), 4)}
+             "knowledge_base_id": h["kb"], "distance": round(1.0 / (1 + h["score"]), 4)}
             for h in ranked
         ]
 

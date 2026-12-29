@@ -263,6 +263,18 @@ class ChatServiceTest {
     }
 
     @Test
+    void retrievalFailureReportsAnErrorWithoutCallingTheProviderOrCharging() {
+        when(knowledgeRetrievalService.referenceContextFor(agent.getId(), "hello")).thenThrow(
+                new com.conduit.backendgateway.rag.RetrievalUnavailableException("down", null));
+
+        chatService.sendMessage(CONVERSATION, USER, "hello", emitter);
+
+        verify(proxyChatClient, never()).complete(any(), any());
+        org.mockito.Mockito.verifyNoInteractions(creditService, usageLogRepository, routingDecisionRepository);
+        assertThat(emitter.events).anyMatch(e -> e.contains("temporarily unavailable"));
+    }
+
+    @Test
     void pipelineWithCallLlmOffAnswersWithSourcesOnlyAndNeverCallsTheProviderOrCharges() {
         // TASK-80: tat buoc call_llm -> khong goi nha cung cap, khong tru credit, khong ghi usage_logs;
         // cau tra loi chi liet ke NGUON (ten file, so doan), khong lo noi dung tai lieu cua creator.

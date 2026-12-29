@@ -4,6 +4,7 @@ import com.conduit.backendgateway.rag.AiServiceClient;
 import com.conduit.backendgateway.rag.AttachmentChunk;
 import com.conduit.backendgateway.rag.PipelineState;
 import com.conduit.backendgateway.rag.QueryEmbedding;
+import com.conduit.backendgateway.rag.RetrievalUnavailableException;
 import com.conduit.backendgateway.rag.RetrievalSource;
 import com.conduit.backendgateway.repository.KnowledgeBaseRepository;
 import com.conduit.backendgateway.repository.KnowledgeBaseRepository.RetrievedChunk;
@@ -53,15 +54,15 @@ public class ConversationAttachmentSource implements RetrievalSource {
                     || embedding.embedding().size() != KnowledgeBaseIngestionService.EMBEDDING_DIMENSIONS) {
                 throw new IllegalStateException("ai-service returned an invalid query embedding");
             }
-            List<RetrievedChunk> chunks = knowledgeBaseRepository.findNearestAttachmentChunks(conversationId,
+            var chunks = knowledgeBaseRepository.findNearestAttachmentChunks(conversationId,
                     state.agentId(), KnowledgeBaseIngestionService.toVectorLiteral(embedding.embedding()), limit);
             log.info("RAG attachment retrieval: conversation={} chunks={} prompt_tokens={} distances={}",
                     conversationId, chunks.size(), embedding.promptTokens(),
                     chunks.stream().map(RetrievedChunk::getDistance).toList());
             return chunks.stream().<RetrievedChunk>map(AttachmentChunk::of).toList();
         } catch (RuntimeException e) {
-            log.warn("RAG attachment retrieval failed, ignored: conversation={}", conversationId, e);
-            return List.of();
+            log.warn("RAG attachment retrieval failed: conversation={}", conversationId, e);
+            throw new RetrievalUnavailableException("Attachment retrieval failed", e);
         }
     }
 

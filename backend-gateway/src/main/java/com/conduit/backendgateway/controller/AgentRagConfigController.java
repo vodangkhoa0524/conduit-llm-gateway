@@ -52,6 +52,13 @@ public class AgentRagConfigController {
         return ragConfigService.put(agentId, principal, request);
     }
 
+    /** P0.4a: dung cau hinh Automatic (khong body). Khong nap lai tai lieu cu, khong goi LLM. */
+    @PutMapping("/automatic")
+    public RagConfigResponse useAutomatic(
+            @AuthenticationPrincipal UserPrincipal principal, @PathVariable UUID agentId) {
+        return ragConfigService.useAutomatic(agentId, principal);
+    }
+
     @DeleteMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@AuthenticationPrincipal UserPrincipal principal, @PathVariable UUID agentId) {

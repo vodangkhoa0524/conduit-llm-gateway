@@ -99,6 +99,14 @@ public class GlobalExceptionHandler {
                 .body(ErrorResponse.of("invalid_file", ex.getMessage()));
     }
 
+    @ExceptionHandler(com.conduit.backendgateway.rag.RetrievalUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handleRetrievalUnavailable(
+            com.conduit.backendgateway.rag.RetrievalUnavailableException ex) {
+        log.warn("Retrieval unavailable", ex);
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ErrorResponse.of("retrieval_unavailable", "Knowledge base retrieval is temporarily unavailable"));
+    }
+
     @ExceptionHandler(KnowledgeFileBusyException.class)
     public ResponseEntity<ErrorResponse> handleKnowledgeFileBusy(KnowledgeFileBusyException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT)

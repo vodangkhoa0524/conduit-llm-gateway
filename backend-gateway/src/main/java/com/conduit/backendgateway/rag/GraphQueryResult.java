@@ -4,6 +4,7 @@ import com.conduit.backendgateway.repository.KnowledgeBaseRepository.RetrievedCh
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
+import java.util.UUID;
 
 /** Ket qua ai-service POST /graph/query (TASK-78): cung dang voi truy hoi vector (RetrievedChunk). */
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -14,7 +15,12 @@ public record GraphQueryResult(List<Chunk> chunks) {
             @JsonProperty("chunk_text") String chunkText,
             @JsonProperty("source_file") String sourceFile,
             @JsonProperty("chunk_index") Integer chunkIndex,
-            Double distance) implements RetrievedChunk {
+            Double distance,
+            @JsonProperty("knowledge_base_id") UUID knowledgeBaseId) implements RetrievedChunk {
+
+        public Chunk(String chunkText, String sourceFile, Integer chunkIndex, Double distance) {
+            this(chunkText, sourceFile, chunkIndex, distance, null);
+        }
 
         @Override
         public String getChunkText() {
@@ -34,6 +40,11 @@ public record GraphQueryResult(List<Chunk> chunks) {
         @Override
         public Double getDistance() {
             return distance;
+        }
+
+        @Override
+        public UUID getKnowledgeBaseId() {
+            return knowledgeBaseId;
         }
     }
 }

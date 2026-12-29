@@ -7,6 +7,7 @@ import com.conduit.backendgateway.domain.rag.RagConfig;
 import com.conduit.backendgateway.dto.agent.RetrievalTestRequest;
 import com.conduit.backendgateway.dto.agent.RetrievalTestResponse;
 import com.conduit.backendgateway.exception.ForbiddenActionException;
+import com.conduit.backendgateway.exception.InvalidRagConfigException;
 import com.conduit.backendgateway.exception.ResourceNotFoundException;
 import com.conduit.backendgateway.repository.AgentRepository;
 import com.conduit.backendgateway.repository.KnowledgeBaseRepository;
@@ -51,8 +52,20 @@ public class RagRetrievalTestService {
     public RetrievalTestResponse test(UUID agentId, UserPrincipal principal, RetrievalTestRequest request) {
         Agent agent = findAuthorized(agentId, principal);
         RagConfig config = agent.getRagConfig();
-        List<RetrievedChunk> chunks = ragPipeline.retrieveOnly(agentId, config, request.question(), request.topK());
         KbType kbType = config == null ? KbType.vector : config.kbType();
+        List<RetrievedChunk> chunks;
+        if (request.documentId() == null) {
+            chunks = ragPipeline.retrieveOnly(agentId, config, request.question(), request.topK());
+        } else {
+            if (kbType != KbType.vector) {
+                throw new InvalidRagConfigException("document_id requires kb_type vector");
+            }
+            // Tai lieu cua agent khac hoac file rieng cua nguoi mua: bao khong tim thay, khong tiet lo la no ton tai.
+            knowledgeBaseRepository.findById(request.documentId())
+                    .filter(kb -> agentId.equals(kb.getAgentId()) && kb.getConversationId() == null)
+                    .orElseThrow(() -> new ResourceNotFoundException("Document not found"));
+            chunks = ragPipeline.retrieveOnly(agentId, config, request.question(), request.topK(), request.documentId());
+        }
         // Giong RagPipeline.retrieve: top_k cua buoc retrieve > top_k cua agent; context_chars thang top_k, tru khi
         // nguoi thu ghi de top_k (khi do backend bo context_chars).
         Map<String, Object> retrieveParams = retrieveParams(config);
@@ -66,7 +79,8 @@ public class RagRetrievalTestService {
         List<RetrievalTestResponse.Hit> hits = new java.util.ArrayList<>();
         for (int i = 0; i < chunks.size(); i++) {
             RetrievedChunk c = chunks.get(i);
-            ChunkMetadata m = metadata.get(key(c.getSourceFile(), c.getChunkIndex(), md5(c.getChunkText())));
+            UUID doc = c.getKnowledgeBaseId();
+            ChunkMetadata m = metadata.get(key(doc, c.getSourceFile(), c.getChunkIndex(), md5(c.getChunkText())));
             hits.add(new RetrievalTestResponse.Hit(i + 1, c.getSourceFile(), c.getChunkIndex(), c.getDistance(),
                     c.getChunkText(), m == null ? null : m.getContextPrefix(),
                     m == null ? null : headingPath(m.getHeadingPath()),
@@ -106,13 +120,16 @@ public class RagRetrievalTestService {
         }
         Map<String, ChunkMetadata> out = new HashMap<>();
         for (ChunkMetadata m : knowledgeBaseRepository.findChunkMetadata(agentId, indexes, files)) {
-            out.putIfAbsent(key(m.getSourceFile(), m.getChunkIndex(), m.getTextHash()), m);
+            out.putIfAbsent(key(null, m.getSourceFile(), m.getChunkIndex(), m.getTextHash()), m);
+            if (m.getKnowledgeBaseId() != null) {
+                out.put(key(m.getKnowledgeBaseId(), m.getSourceFile(), m.getChunkIndex(), m.getTextHash()), m);
+            }
         }
         return out;
     }
 
-    private static String key(String file, Integer index, String textHash) {
-        return file + "#" + index + "#" + textHash;
+    private static String key(UUID document, String file, Integer index, String textHash) {
+        return document + "#" + file + "#" + index + "#" + textHash;
     }
 
     static String md5(String text) {

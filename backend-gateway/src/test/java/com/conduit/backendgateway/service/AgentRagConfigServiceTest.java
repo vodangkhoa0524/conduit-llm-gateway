@@ -11,8 +11,10 @@ import com.conduit.backendgateway.domain.Agent;
 import com.conduit.backendgateway.domain.enums.AgentStatus;
 import com.conduit.backendgateway.domain.enums.UserRole;
 import com.conduit.backendgateway.domain.enums.UserStatus;
+import com.conduit.backendgateway.domain.rag.AutomaticRagConfig;
 import com.conduit.backendgateway.domain.rag.KbType;
 import com.conduit.backendgateway.domain.rag.RagConfig;
+import com.conduit.backendgateway.domain.rag.RagMode;
 import com.conduit.backendgateway.dto.agent.RagConfigRequest;
 import com.conduit.backendgateway.dto.agent.RagConfigResponse;
 import com.conduit.backendgateway.exception.ForbiddenActionException;
@@ -92,6 +94,59 @@ class AgentRagConfigServiceTest {
                 .containsExactly(false, true, false, true, true, true, true, true); // filter_relevance, web_search bat mac dinh
         assertThat(res.indexMethod()).isEqualTo("hnsw");
         assertThat(agent.getRagConfig()).isEqualTo(cfg);
+    }
+
+    @Test
+    void automaticIsExactlyWhatACreatorGetsByEnteringTheR1ConfigByHand() {
+        // Runner thi nghiem gui dung khoi nay cho R1 (eval_rag_product.default_rag_config).
+        RagConfigRequest r1 = new RagConfigRequest("vector",
+                new RagConfigRequest.Chunking("structure", Map.of("chunk_size", 500, "overlap", 0, "min_size", 200)), 5,
+                List.of(new RagConfigRequest.PipelineStep("detect_language", false),
+                        new RagConfigRequest.PipelineStep("rewrite_query", false),
+                        new RagConfigRequest.PipelineStep("recall_memory", false),
+                        new RagConfigRequest.PipelineStep("retrieve", true, Map.of("context_chars", 5000)),
+                        new RagConfigRequest.PipelineStep("filter_relevance", true,
+                                Map.of("max_distance", 0.67, "gate_only", true)),
+                        new RagConfigRequest.PipelineStep("build_context", true),
+                        new RagConfigRequest.PipelineStep("web_search", true),
+                        new RagConfigRequest.PipelineStep("call_llm", true)));
+        assertThat(AgentRagConfigService.normalize(r1)).isEqualTo(AutomaticRagConfig.create());
+    }
+
+    @Test
+    void modeFollowsTheLastChoiceAndLegacyAgentsStayUnset() {
+        stubFind();
+        stubSave();
+        UserPrincipal owner = principal(ownerId, UserRole.creator);
+
+        RagConfigResponse legacy = service.get(agent.getId(), owner);
+        assertThat(legacy.ragConfig()).isNull();
+        assertThat(legacy.mode()).isNull();
+
+        RagConfigResponse auto = service.useAutomatic(agent.getId(), owner);
+        assertThat(auto.mode()).isEqualTo(RagMode.automatic);
+        assertThat(auto.ragConfig()).isEqualTo(AutomaticRagConfig.create());
+
+        assertThat(service.put(agent.getId(), owner, request("vector", "fixed", 3, null)).mode())
+                .isEqualTo(RagMode.custom);
+
+        service.delete(agent.getId(), owner);
+        assertThat(agent.getRagMode()).isNull();
+    }
+
+    @Test
+    void configWrittenBeforeModesExistedIsCustom() {
+        stubFind();
+        agent.setRagConfig(AutomaticRagConfig.create());
+        assertThat(service.get(agent.getId(), principal(ownerId, UserRole.creator)).mode()).isEqualTo(RagMode.custom);
+    }
+
+    @Test
+    void anotherCreatorCannotSwitchToAutomatic() {
+        stubFind();
+        assertThatThrownBy(() -> service.useAutomatic(agent.getId(), principal(UUID.randomUUID(), UserRole.creator)))
+                .isInstanceOf(ForbiddenActionException.class);
+        assertThat(agent.getRagConfig()).isNull();
     }
 
     @Test
@@ -320,6 +375,21 @@ class AgentRagConfigServiceTest {
                 .isInstanceOf(InvalidRagConfigException.class).hasMessageContaining("metadata_prefix requires");
         assertThat(AgentRagConfigService.normalize(withMetadata("graph", "structure", false, Map.of())).kbType())
                 .isEqualTo(KbType.graph);
+    }
+
+    @Test
+    void structuredRetrievalOptionsAreBooleanAndVectorOnly() {
+        for (String key : List.of("metadata_lookup", "include_location", "expand_references", "document_scope")) {
+            var config = AgentRagConfigService.normalize(withMetadata("vector", "structure", false, Map.of(key, true)));
+            assertThat(config.pipeline().stream().filter(s -> s.step().equals("retrieve")).findFirst().orElseThrow()
+                    .params()).containsEntry(key, true);
+            assertThatThrownBy(() -> AgentRagConfigService.normalize(
+                    withMetadata("vector", "structure", false, Map.of(key, "yes"))))
+                    .isInstanceOf(InvalidRagConfigException.class);
+            assertThatThrownBy(() -> AgentRagConfigService.normalize(
+                    withMetadata("hybrid", "structure", false, Map.of(key, true))))
+                    .isInstanceOf(InvalidRagConfigException.class);
+        }
     }
 
     @Test

@@ -48,6 +48,30 @@ const MODULES: Record<
         kind: "boolean",
         note: "needs BM25, no extra cost, no re-upload",
       },
+      {
+        key: "metadata_lookup",
+        label: "Prioritize numbered headings",
+        kind: "boolean",
+        note: "Match explicit references such as Điều 34 or Section 3.2 in a vector knowledge base.",
+      },
+      {
+        key: "expand_references",
+        label: "Follow references within a document",
+        kind: "boolean",
+        note: "Include up to two referenced sections within the retrieval budget. Vector only.",
+      },
+      {
+        key: "document_scope",
+        label: "Search only the document named in the question",
+        kind: "boolean",
+        note: 'Applies when the question points to one document, e.g. In the document "Course handbook", ... Other questions search every document. BM25 is not used inside the named document. Vector only.',
+      },
+      {
+        key: "include_location",
+        label: "Show document titles and headings to the model",
+        kind: "boolean",
+        note: "Adds location information to each excerpt when available. Uses extra prompt tokens. Vector only.",
+      },
     ],
   },
   filter_relevance: {

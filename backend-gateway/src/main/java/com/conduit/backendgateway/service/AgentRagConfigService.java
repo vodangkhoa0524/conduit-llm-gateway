@@ -2,9 +2,12 @@ package com.conduit.backendgateway.service;
 
 import com.conduit.backendgateway.domain.Agent;
 import com.conduit.backendgateway.domain.enums.UserRole;
+import com.conduit.backendgateway.domain.rag.AutomaticRagConfig;
 import com.conduit.backendgateway.domain.rag.KbType;
 import com.conduit.backendgateway.domain.rag.RagConfig;
+import com.conduit.backendgateway.domain.rag.RagMode;
 import com.conduit.backendgateway.rag.ChunkingParams;
+import com.conduit.backendgateway.rag.StructuredRetrieval;
 import com.conduit.backendgateway.domain.rag.RagConfigOptions;
 import com.conduit.backendgateway.dto.agent.RagConfigRequest;
 import com.conduit.backendgateway.dto.agent.RagConfigResponse;
@@ -46,22 +49,46 @@ public class AgentRagConfigService {
     }
 
     public RagConfigResponse get(UUID agentId, UserPrincipal principal) {
-        Agent agent = findAuthorized(agentId, principal);
-        return new RagConfigResponse(agent.getId(), agent.getRagConfig(), indexMethod);
+        return response(findAuthorized(agentId, principal));
     }
 
     @Transactional
     public RagConfigResponse put(UUID agentId, UserPrincipal principal, RagConfigRequest request) {
         Agent agent = findAuthorized(agentId, principal);
         agent.setRagConfig(normalize(request));
-        Agent saved = agentRepository.saveAndFlush(agent);
-        return new RagConfigResponse(saved.getId(), saved.getRagConfig(), indexMethod);
+        agent.setRagMode(RagMode.custom);
+        return response(agentRepository.saveAndFlush(agent));
+    }
+
+    /**
+     * P0.4a: chuyen sang che do Automatic. Chi doi cau hinh: tai lieu da nap KHONG bi cat hay embedding lai (chung van
+     * mang chunking_used luc tai len, giao dien canh bao tep nao khac cau hinh hien tai).
+     */
+    @Transactional
+    public RagConfigResponse useAutomatic(UUID agentId, UserPrincipal principal) {
+        Agent agent = findAuthorized(agentId, principal);
+        applyAutomatic(agent);
+        return response(agentRepository.saveAndFlush(agent));
+    }
+
+    /** Dung chung cho tao agent moi (AgentService) va nut Automatic. */
+    static void applyAutomatic(Agent agent) {
+        agent.setRagConfig(AutomaticRagConfig.create());
+        agent.setRagMode(RagMode.automatic);
+    }
+
+    private RagConfigResponse response(Agent agent) {
+        RagConfig config = agent.getRagConfig();
+        // rag_config ghi thang vao DB (script cu) co the thieu mode -> coi la custom.
+        RagMode mode = config == null ? null : agent.getRagMode() == null ? RagMode.custom : agent.getRagMode();
+        return new RagConfigResponse(agent.getId(), mode, config, indexMethod);
     }
 
     @Transactional
     public void delete(UUID agentId, UserPrincipal principal) {
         Agent agent = findAuthorized(agentId, principal);
         agent.setRagConfig(null);
+        agent.setRagMode(null);
         agentRepository.saveAndFlush(agent);
     }
 
@@ -98,6 +125,14 @@ public class AgentRagConfigService {
                 && s.params() != null && Boolean.TRUE.equals(s.params().get("bm25_metadata")));
         if (bm25Metadata && !bm25) {
             throw new InvalidRagConfigException("pipeline step retrieve param bm25_metadata requires bm25 true");
+        }
+        if (kbType != KbType.vector && pipeline.stream().anyMatch(s -> s.step().equals("retrieve")
+                && s.enabled() && s.params() != null && !StructuredRetrieval.OFF.equals(StructuredRetrieval.from(s.params())))) {
+            throw new InvalidRagConfigException("Heading lookup, references and locations require kb_type vector");
+        }
+        if (kbType != KbType.vector && pipeline.stream().anyMatch(s -> s.step().equals("retrieve") && s.enabled()
+                && s.params() != null && Boolean.TRUE.equals(s.params().get("document_scope")))) {
+            throw new InvalidRagConfigException("pipeline step retrieve param document_scope requires kb_type vector");
         }
         // K2b: kho graph khong embedding doan qua kb_chunks -> tien to metadata khong co tac dung.
         if (Boolean.TRUE.equals(params.get(ChunkingParams.METADATA_PREFIX)) && kbType == KbType.graph) {

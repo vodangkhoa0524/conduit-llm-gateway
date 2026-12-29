@@ -3,15 +3,17 @@ package com.conduit.backendgateway.rag;
 import com.conduit.backendgateway.repository.KnowledgeBaseRepository.RetrievedChunk;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Gop hai danh sach xep hang (vector, graph) bang Reciprocal Rank Fusion chuan (Cormack, Clarke, Buettcher,
  * SIGIR 2009): diem = tong 1/(K + hang) tren cac danh sach chua doan do (hang tinh tu 1). Cung cong thuc voi
  * thi nghiem TASK-82 (docs/tasks/2026-11-16/log-hung.md). KHAC ban RRF cua Coze Studio (lay diem lon nhat).
- * Khoa gop = (source_file, chunk_index); hoa diem: doan dung truoc trong danh sach thu nhat (vector).
+ * Khoa gop = {@link ChunkIdentity} (upload + so doan); hoa diem: doan dung truoc trong danh sach thu nhat (vector).
  */
 public final class RrfFusion {
 
@@ -21,8 +23,17 @@ public final class RrfFusion {
     }
 
     /** Doan sau khi gop. distance = 1 - rrf/maxRrf (0 = ca hai danh sach xep dau; cang lon cang xa). */
-    public record Fused(String chunkText, String sourceFile, Integer chunkIndex, Double distance, double rrf)
-            implements RetrievedChunk {
+    public record Fused(String chunkText, String sourceFile, Integer chunkIndex, Double distance, double rrf,
+            UUID knowledgeBaseId) implements RetrievedChunk {
+
+        public Fused(String chunkText, String sourceFile, Integer chunkIndex, Double distance, double rrf) {
+            this(chunkText, sourceFile, chunkIndex, distance, rrf, null);
+        }
+
+        @Override
+        public UUID getKnowledgeBaseId() {
+            return knowledgeBaseId;
+        }
         @Override
         public String getChunkText() {
             return chunkText;
@@ -47,8 +58,9 @@ public final class RrfFusion {
     public static List<RetrievedChunk> fuse(List<RetrievedChunk> first, List<RetrievedChunk> second, int limit) {
         Map<String, double[]> scores = new LinkedHashMap<>(); // [rrf, thu tu xuat hien]
         Map<String, RetrievedChunk> byKey = new LinkedHashMap<>();
-        add(first, scores, byKey);
-        add(second, scores, byKey);
+        Map<String, String> aliases = new HashMap<>();
+        add(first, scores, byKey, aliases);
+        add(second, scores, byKey, aliases);
         double maxRrf = 2.0 / (K + 1);
         List<String> keys = new ArrayList<>(scores.keySet());
         keys.sort(Comparator.<String>comparingDouble(k -> -scores.get(k)[0]).thenComparingDouble(k -> scores.get(k)[1]));
@@ -60,7 +72,7 @@ public final class RrfFusion {
             RetrievedChunk c = byKey.get(key);
             double rrf = scores.get(key)[0];
             out.add(new Fused(c.getChunkText(), c.getSourceFile(), c.getChunkIndex(),
-                    Math.round((1.0 - rrf / maxRrf) * 10000.0) / 10000.0, rrf));
+                    Math.round((1.0 - rrf / maxRrf) * 10000.0) / 10000.0, rrf, c.getKnowledgeBaseId()));
         }
         return out;
     }
@@ -68,8 +80,7 @@ public final class RrfFusion {
     /**
      * K2a: gop vector + BM25 (cung kho, cung bang kb_chunks). Khac {@link #fuse}:
      * <ul>
-     *   <li>khoa gop = (file, so doan, NOI DUNG): hai file trung ten cung so doan la hai doan khac nhau, khong gop nham;
-     *       cung mot doan o hai nhanh thi noi dung trung nhau nen van gop dung;</li>
+     *   <li>khoa gop = {@link ChunkIdentity}: hai file trung ten cung so doan la hai doan khac nhau, khong gop nham;</li>
      *   <li>distance GIU khoang cach cosine that cua doan (ca hai nhanh deu tra cosine), KHONG doi sang diem RRF: nguong
      *       cua filter_relevance va so lieu thi nghiem deu la cosine.</li>
      * </ul>
@@ -77,43 +88,44 @@ public final class RrfFusion {
      */
     public static List<RetrievedChunk> fuseKeepingDistance(List<RetrievedChunk> first, List<RetrievedChunk> second,
             int limit) {
+        return fuseKeepingDistance(first, second, limit, false);
+    }
+
+    public static List<RetrievedChunk> fuseKeepingDistance(List<RetrievedChunk> first, List<RetrievedChunk> second,
+            int limit, boolean retainMetadata) {
         Map<String, double[]> scores = new LinkedHashMap<>();
         Map<String, RetrievedChunk> byKey = new LinkedHashMap<>();
-        add(first, scores, byKey, RrfFusion::contentKey);
-        add(second, scores, byKey, RrfFusion::contentKey);
+        // Same merge key with or without metadata: turning on a structured option (e.g. only include_location) must not
+        // change which chunks BM25 fusion returns, or an ablation would mix two effects.
+        Map<String, String> aliases = new HashMap<>();
+        add(first, scores, byKey, aliases);
+        add(second, scores, byKey, aliases);
         List<String> keys = new ArrayList<>(scores.keySet());
         keys.sort(Comparator.<String>comparingDouble(k -> -scores.get(k)[0]).thenComparingDouble(k -> scores.get(k)[1]));
         List<RetrievedChunk> out = new ArrayList<>();
         for (String key : keys.subList(0, Math.min(limit, keys.size()))) {
             RetrievedChunk c = byKey.get(key);
-            out.add(new Fused(c.getChunkText(), c.getSourceFile(), c.getChunkIndex(), c.getDistance(), scores.get(key)[0]));
+            out.add(retainMetadata ? c
+                    : new Fused(c.getChunkText(), c.getSourceFile(), c.getChunkIndex(), c.getDistance(), scores.get(key)[0],
+                            c.getKnowledgeBaseId()));
         }
         return out;
     }
 
-    private static String fileKey(RetrievedChunk c) {
-        return c.getSourceFile() + "\u0000" + c.getChunkIndex();
-    }
-
-    private static String contentKey(RetrievedChunk c) {
-        return fileKey(c) + "\u0000" + c.getChunkText();
-    }
-
-    private static void add(List<RetrievedChunk> list, Map<String, double[]> scores, Map<String, RetrievedChunk> byKey) {
-        add(list, scores, byKey, RrfFusion::fileKey);
-    }
-
     private static void add(List<RetrievedChunk> list, Map<String, double[]> scores, Map<String, RetrievedChunk> byKey,
-            java.util.function.Function<RetrievedChunk, String> keyOf) {
+            Map<String, String> aliases) {
         if (list == null) {
             return;
         }
         int rank = 0;
-        // Cung (file, so doan) xuat hien nhieu lan trong MOT danh sach (tai lai cung file) chi tinh 1 lan,
-        // o hang cao nhat: neu khong diem RRF vuot muc toi da 2/(K+1) va distance am.
+        // Mot doan xuat hien nhieu lan trong MOT danh sach chi tinh 1 lan, o hang cao nhat: neu khong diem RRF vuot
+        // muc toi da 2/(K+1) va distance am.
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (RetrievedChunk c : list) {
-            String key = keyOf.apply(c);
+            String content = ChunkIdentity.byContent(c);
+            // Nhanh thieu id (vd. graph cua ai-service cu) van nhap dung vao doan cung noi dung cua nhanh truoc.
+            String key = c.getKnowledgeBaseId() == null ? aliases.getOrDefault(content, content) : ChunkIdentity.of(c);
+            aliases.putIfAbsent(content, key);
             if (!seen.add(key)) {
                 continue;
             }

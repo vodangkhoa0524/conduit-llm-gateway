@@ -52,9 +52,10 @@ class GraphRetrievalServiceTest {
     }
 
     @Test
-    void failuresAndEmptyInputsGiveNoContextWithoutBreakingTheChat() {
+    void failuresAreReportedAndEmptyInputsGiveNoContext() {
         when(aiServiceClient.graphQuery(any(), anyString(), anyInt())).thenThrow(new IllegalStateException("503"));
-        assertThat(service.retrieve(agentId, "x", 5)).isEmpty();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.retrieve(agentId, "x", 5))
+                .isInstanceOf(com.conduit.backendgateway.rag.RetrievalUnavailableException.class);
 
         assertThat(service.retrieve(null, "x", 5)).isEmpty();
         assertThat(service.retrieve(agentId, "  ", 5)).isEmpty();
