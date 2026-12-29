@@ -1,5 +1,7 @@
 # Tuần 21/12/2026 - Đánh giá khả năng tùy chỉnh pipeline RAG của Conduit
 
+> **Cập nhật 29/12** — [Khoa điều phối phần RAG từ chấm mù đến H3](../2026-12-28/tasks.md). Phân công và lịch cũ bên dưới dùng để tra cứu. Giữ các quy tắc đánh giá đã đăng ký.
+
 Hùng soạn ngày 20/12, cập nhật kế hoạch ngày 24/12. **Hạn gửi thầy 27/12/2026.** Căn cứ [biên bản họp 19/12](../../meetings/2026-12-19.md) và [chẩn đoán offline 24/12](review-rag.md).
 
 **Câu hỏi nghiên cứu** - Khi creator thay đổi cách cắt, cách lập chỉ mục, phương pháp truy hồi và các bước xử lý, chất lượng câu trả lời, chi phí và độ trễ thay đổi thế nào trong từng miền dữ liệu?
