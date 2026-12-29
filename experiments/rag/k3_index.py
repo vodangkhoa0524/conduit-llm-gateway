@@ -2,6 +2,7 @@
 một agent, rồi ghi manifest cho runner của Hùng (eval_rag_product.py) và k3_retrieval_dev.py.
 
 Chỉ mục (kho) và mã cấu hình dùng chung kho (đổi cấu hình truy hồi không cần nạp lại):
+  Mã ...L = 10.000 ký tự/40 đoạn, ...S = document_scope; thêm 29/12 cho đánh giá đầu-cuối trên dev (dev-e2e-dang-ky.md).
   r0    fixed-1000                                    -> R0
   plain structure-500 (overlap 0, min_size 200)       -> R1 (vector), R2 (vector + BM25),
                                                           R2h (vector + BM25 trên tiêu đề + nội dung; chẩn đoán dev)
@@ -50,13 +51,14 @@ STRUCTURE = {"chunk_size": 500, "overlap": 0, "min_size": 200}
 INDEXES = {
     "r0": {"method": "fixed", "params": {"chunk_size": 1000, "overlap": 0}, "codes": ("R0",)},
     "plain": {"method": "structure", "params": dict(STRUCTURE), "codes": ("R1", "R2", "R2h")},
-    "meta": {"method": "structure", "params": {**STRUCTURE, "metadata_prefix": True}, "codes": ("R3", "R4")},
+    "meta": {"method": "structure", "params": {**STRUCTURE, "metadata_prefix": True}, "codes": ("R3", "R4", "R3S", "R3SL", "R3L", "R4L")},
     "s1000": {"method": "structure", "params": {**STRUCTURE, "chunk_size": 1000}, "codes": ("S1000",)},
     "legal": {"method": "legal", "params": dict(STRUCTURE), "codes": ("RL", "RL2")},
 }
 # Chỉ mục đo trên dev theo bộ (đăng ký trước 27/12): K1 không có s1000. "legal" thêm sau test K4 (27/12).
 EVAL_INDEXES = {**{d: ("r0", "plain", "meta") for d in K1_DATASETS}, LAW: ("r0", "plain", "meta", "s1000", "legal")}
 CONTEXT_CHARS, THRESHOLD = 5000, 0.67
+LARGE_BUDGET = {"context_chars": 10000, "max_chunks": 40}    # phải khai cả hai, max_chunks không tự suy từ ký tự
 QUESTION_MODE = {"qasper": "title+question"}
 
 
@@ -66,10 +68,13 @@ class Stop(Exception):
 
 # ---- cấu hình ------------------------------------------------------------------------------------------------------
 
-def rag_config(index: str, bm25: bool = False, bm25_metadata: bool = False) -> dict:
+def rag_config(index: str, bm25: bool = False, bm25_metadata: bool = False, large: bool = False,
+               document_scope: bool = False) -> dict:
     """Cấu hình đầy đủ (cùng pipeline với eval_rag_product.default_rag_config), chunking theo chỉ mục."""
     spec = INDEXES[index]
-    retrieve = {"context_chars": CONTEXT_CHARS}
+    retrieve = dict(LARGE_BUDGET) if large else {"context_chars": CONTEXT_CHARS}
+    if document_scope:
+        retrieve["document_scope"] = True
     if bm25:
         retrieve["bm25"] = True
     if bm25_metadata:
@@ -100,6 +105,10 @@ def code_configs() -> dict:
         "R2h": rag_config("plain", bm25=True, bm25_metadata=True),
         "R3": rag_config("meta"),
         "R4": rag_config("meta", bm25=True, bm25_metadata=True),
+        "R3S": rag_config("meta", document_scope=True),
+        "R3SL": rag_config("meta", document_scope=True, large=True),
+        "R3L": rag_config("meta", large=True),
+        "R4L": rag_config("meta", bm25=True, bm25_metadata=True, large=True),
         "S1000": rag_config("s1000"),
         "RL": rag_config("legal"),
         "RL2": rag_config("legal", bm25=True),

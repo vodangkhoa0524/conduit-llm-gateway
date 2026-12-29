@@ -24,6 +24,7 @@ import csv
 import json
 import pathlib
 import random
+import subprocess
 import sys
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -43,9 +44,12 @@ POOL_DOCS = 10
 
 
 def used_questions() -> tuple[set[str], set[str], list[str]]:
-    """(qid đã dùng, câu hỏi đã dùng theo chữ, nguồn) - chỉ từ file đã commit."""
+    """(qid đã dùng, câu hỏi đã dùng theo chữ, nguồn). Tập này LỚN DẦN theo kết quả mới commit, nên chỉ dùng khi
+    lấy mẫu mới; bộ đã đăng ký phải đọc danh sách ghim (prepare_k1.pinned_questions)."""
     qids, texts, sources = set(), set(), []
-    for f in sorted((HERE / "results").glob("*/*.csv")):
+    tracked = subprocess.run(["git", "ls-files", "results"], cwd=HERE, capture_output=True, text=True, check=True,
+                             encoding="utf-8").stdout.splitlines()
+    for f in sorted(HERE / t for t in tracked if t.endswith(".csv") and t.count("/") == 2):
         with f.open(encoding="utf-8") as fh:
             reader = csv.DictReader(fh)
             if "qid" not in (reader.fieldnames or []):

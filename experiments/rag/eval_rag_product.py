@@ -35,6 +35,7 @@ import copy
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 import pathlib
 import sqlite3
@@ -54,14 +55,28 @@ from eval_chunking import chunk
 from eval_chunking_size import budget_recall
 
 CONTEXT_CHARS, THRESHOLD = 5000, 0.67
-CHAT_CEILING_USD = 0.0015        # trần một câu: ~4.000 token vào + 1.024 ra, cộng một lời gọi gợi ý khi từ chối
-MAX_QUESTION_CHARS = 500         # giới hạn của RetrievalTestRequest
+MAX_QUESTION_CHARS = 2000        # RetrievalTestRequest.MAX_QUESTION_CHARS
 MAX_CONSECUTIVE_ERRORS = 3
 R5_SIZES = (300, 500, 1000)
 DEFAULT_API = "http://localhost:8081/api"    # application.yml: port 8081, context-path /api
 PENDING_NOTE = "chờ K2 (backend chưa có tùy chọn này)"
 BACKEND = e.HERE.parents[1] / "backend-gateway/src/main/java/com/conduit/backendgateway"
-VERSIONED = ["rag/ReferenceContext.java", "rag/AnswerContract.java", "service/RagPipeline.java"]
+REPO = e.HERE.parents[1]
+# Khóa cache K3 (27/12) chỉ băm 3 file này. Giữ hàm legacy_version() để đọc lại cache cũ, không dùng cho lượt mới.
+LEGACY_VERSIONED = ["rag/ReferenceContext.java", "rag/AnswerContract.java", "service/RagPipeline.java"]
+# Mọi thứ quyết định đoạn nào được lấy, xếp hạng, đóng gói và khung gửi mô hình.
+VERSIONED = [f"backend-gateway/src/main/java/com/conduit/backendgateway/{f}" for f in (
+    "rag/ReferenceContext.java", "rag/AnswerContract.java", "rag/PipelineState.java", "rag/RrfFusion.java",
+    "rag/StructuredRetrieval.java", "rag/DocumentScope.java", "domain/rag/RagConfigOptions.java",
+    "service/RagPipeline.java", "service/KnowledgeRetrievalService.java", "service/GraphRetrievalService.java",
+    "service/AgentRagConfigService.java", "repository/KnowledgeBaseRepository.java")] + [
+    "backend-gateway/src/main/resources/application.yml",
+    "backend-gateway/src/main/resources/db/migration/V5__add_kb_chunks_hnsw_index.sql",
+    "backend-gateway/src/main/resources/db/migration/V16__add_kb_chunks_bm25.sql",
+    "backend-gateway/src/main/resources/db/migration/V17__add_kb_chunks_metadata.sql",
+    "ai-service/chunking.py", "ai-service/chunk_context.py", "ai-service/ingest.py"]
+# Biến môi trường ghi đè application.yml (tên khai cứng: không bao giờ băm RAG_EVAL_*_PASSWORD).
+VERSIONED_ENV = ("RAG_TOP_K", "RAG_HARDENED_CONTEXT", "RAG_RELEVANCE_GATE_ONLY", "RAG_RELEVANCE_MAX_DISTANCE")
 
 # Cách cắt và cấu hình của từng mã (tasks.md mục 3). needs != None: cần tính năng của Khoa.
 CONFIGS = {
@@ -72,6 +87,10 @@ CONFIGS = {
     "R4": {"method": "structure", "params": {"chunk_size": 500, "overlap": 0, "min_size": 200}, "needs": "bm25+metadata"},
     "R5": {"method": None, "params": None, "needs": "chọn trên dev"},
 }
+# Mã đánh giá đầu-cuối trên dev (dev-e2e-dang-ky.md): cấu hình lấy từ manifest (k3_index), chỉ chạy khi nêu ở --configs.
+CONFIGS |= {code: {"method": None, "params": None, "needs": "manifest", "extra": True}
+            for code in ("R3S", "R3SL", "R3L", "R4L")}
+DEFAULT_CODES = [code for code, spec in CONFIGS.items() if not spec.get("extra")]
 MAIN_TESTS = [("R2", "R1", "ctx_recall"), ("R4", "R2", "ctx_recall"), ("R5", "R1", "answer_recall")]
 
 
@@ -205,6 +224,14 @@ class HttpBackend:
     def get_config(self, agent_id):
         return json.loads(self._call("CREATOR", "GET", f"/agents/{agent_id}/rag-config"))["rag_config"]
 
+    def get_state(self, agent_id):
+        """{"config", "mode"}; mode None khi backend cũ chưa có Automatic/Custom (trước V18)."""
+        body = json.loads(self._call("CREATOR", "GET", f"/agents/{agent_id}/rag-config"))
+        return {"config": body["rag_config"], "mode": body.get("mode")}
+
+    def put_automatic(self, agent_id):
+        return json.loads(self._call("CREATOR", "PUT", f"/agents/{agent_id}/rag-config/automatic"))["rag_config"]
+
     def delete_config(self, agent_id):
         self._call("CREATOR", "DELETE", f"/agents/{agent_id}/rag-config")
 
@@ -231,7 +258,7 @@ class HttpBackend:
             return {}
         sql = ("SELECT token_input, token_output, cost_upstream FROM usage_logs WHERE message_id = "
                f"'{uuid.UUID(message_id)}'")
-        done = subprocess.run(["docker", "exec", self.usage_db, "psql", "-U", "conduit", "-d", "conduit", "-At",
+        done = subprocess.run(["docker", "exec", self.usage_db, "psql", "-U", "conduit", "-d", os.environ.get("RAG_EVAL_USAGE_DBNAME", "conduit"), "-At",
                                "-F", "|", "-c", sql], capture_output=True, text=True, timeout=30)
         fields = done.stdout.strip().split("|")
         if done.returncode or len(fields) != 3 or not fields[0]:
@@ -265,7 +292,7 @@ class MockBackend:
         self.agent_data = {a: (ds, code) for ds, spec in manifest["datasets"].items()
                            for code, a in spec["agents"].items()}
         self.files = {ds: {v: k for k, v in spec.get("files", {}).items()} for ds, spec in manifest["datasets"].items()}
-        self.configs, self.conversations, self.sent = {}, {}, 0
+        self.configs, self.modes, self.conversations, self.sent = {}, {}, {}, 0
 
     def file_name(self, ds, doc_id):
         return self.files[ds].get(doc_id, doc_id + ".md")
@@ -273,8 +300,16 @@ class MockBackend:
     def get_config(self, agent_id):
         return self.configs.get(agent_id)
 
+    def get_state(self, agent_id):
+        return {"config": self.configs.get(agent_id), "mode": self.modes.get(agent_id)}
+
+    def put_automatic(self, agent_id):
+        self.configs[agent_id], self.modes[agent_id] = default_rag_config("R1"), "automatic"
+        return self.configs[agent_id]
+
     def delete_config(self, agent_id):
         self.configs.pop(agent_id, None)
+        self.modes.pop(agent_id, None)
 
     def knowledge_base(self, agent_id):
         ds, code = self.agent_data[agent_id]
@@ -284,7 +319,7 @@ class MockBackend:
                 for d in self.data[ds]["docs"]]
 
     def put_config(self, agent_id, config):
-        self.configs[agent_id] = config
+        self.configs[agent_id], self.modes[agent_id] = config, "custom"    # như PUT của backend
         return config
 
     def retrieval_test(self, agent_id, question):
@@ -328,8 +363,12 @@ class MockBackend:
 # ---------------------------------------------------------------------------------------------
 # Lưu trữ để chạy tiếp
 # ---------------------------------------------------------------------------------------------
+K3_VERSION = "1960dd711e0b271c8dcb19d192d3752bc2692c3ee4c5bf43a29c26ecd60301cc"    # run_info.json của mọi lần đo K3
+
+
 class Store:
-    def __init__(self, path: str):
+    def __init__(self, path: str, refresh: bool = False):
+        self.refresh = refresh
         if path != ":memory:":
             pathlib.Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path)
@@ -344,12 +383,50 @@ class Store:
         self.db.commit()
 
 
+def bind_provider(store: "Store", provider: str, replay: bool) -> None:
+    """Mỗi kho cache chỉ thuộc MỘT nhà cung cấp (openai hoặc fake), để câu trả lời giả không lọt vào kết quả thật.
+    Kho chưa đóng dấu mà đã có dữ liệu thì không biết nguồn: chỉ cho đọc lại (--replay-version)."""
+    stamped = store.get("provider")
+    if stamped == provider:
+        return
+    if stamped is not None:
+        raise Stop(f"Kho cache này thuộc nhà cung cấp {stamped!r}, không dùng cho {provider!r}")
+    if not replay:
+        if store.db.execute("SELECT 1 FROM kv LIMIT 1").fetchone():
+            raise Stop("Kho cache đã có dữ liệu nhưng không ghi nguồn: dùng --store mới")
+        store.put("provider", provider)
+
+
 def digest(*parts) -> str:
     return hashlib.sha256(json.dumps(parts, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+def legacy_version() -> str:
+    return digest([(BACKEND / p).read_text(encoding="utf-8") for p in LEGACY_VERSIONED])
+
+
 def code_version() -> str:
-    return digest([(BACKEND / p).read_text(encoding="utf-8") for p in VERSIONED])
+    """Dấu vân tay phần truy hồi và khung ngữ cảnh. Biến môi trường đọc ở tiến trình runner: phải chạy backend và
+    runner cùng bộ biến RAG_*, runner không thấy được môi trường thật của backend."""
+    files = [[f, (REPO / f).read_text(encoding="utf-8")] for f in VERSIONED if (REPO / f).exists()]
+    return digest(files, [[n, os.environ.get(n)] for n in VERSIONED_ENV])
+
+
+class ReplayOnly:
+    """--replay-version: đọc lại cache của một phiên bản mã cũ. Mọi lượt có phí đều bị chặn, thiếu là dừng."""
+
+    def __init__(self, backend):
+        self.backend = backend
+
+    def __getattr__(self, name):
+        if name == "retrieval_test":
+            # Cache không lưu danh sách rỗng, nên câu thiếu là câu bị cổng chặn hoặc câu chưa đo. Trả rỗng: nếu lượt
+            # trước cổng cũng thiếu thì thành lỗi empty_retrieval, nếu khoảng cách không vượt ngưỡng thì
+            # gate_contradiction báo lỗi. Không trường hợp nào lọt thành kết quả hợp lệ.
+            return lambda agent_id, question: []
+        if name in ("create_conversation", "send"):
+            raise Stop("Đang đọc lại cache cũ (--replay-version) mà thiếu một lượt trong cache: không gọi API")
+        return getattr(self.backend, name)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -435,29 +512,101 @@ def locate(hit: dict, mapping: dict, chunks: dict, docs: dict, config: dict, cac
 # ---------------------------------------------------------------------------------------------
 # Chạy
 # ---------------------------------------------------------------------------------------------
-class Guard:
-    def __init__(self, max_calls: int, max_usd: float):
-        self.max_calls, self.max_usd = max_calls, max_usd
-        self.calls, self.usd, self.errors = 0, 0.0, 0
+# Giá gpt-4o-mini và text-embedding-3-small (USD/token) và trần đầu ra của từng lời gọi.
+CHAT_IN_USD, CHAT_OUT_USD, EMBED_USD = 0.15e-6, 0.60e-6, 0.02e-6
+CHAT_MAX_OUTPUT = 1024          # app.chat.max-tokens
+SUGGEST_MAX_OUTPUT, REWRITE_MAX_OUTPUT = 150, 64    # ai-service/suggestions.py, query_analysis.py
+BYTES_PER_CHAR = 2              # tiếng Việt ~1,3 byte/ký tự; một token không ngắn hơn một byte nên byte là trần token
 
-    def before_chat(self):
+
+def embed_ceiling_usd(question: str) -> float:
+    return len(question.encode("utf-8")) * EMBED_USD
+
+
+def suggestion_ceiling_usd(question: str) -> float:
+    # tối đa 2 đoạn x 600 ký tự + câu hỏi + chỉ dẫn hệ thống
+    return ((1200 + 2000) * BYTES_PER_CHAR + len(question.encode("utf-8"))) * CHAT_IN_USD \
+        + SUGGEST_MAX_OUTPUT * CHAT_OUT_USD
+
+
+def turn_ceiling_usd(config: dict, question: str) -> float:
+    """Chi phí xấu nhất của MỘT lượt chat: embedding câu hỏi, chat, gợi ý khi từ chối, viết lại câu hỏi nếu bật."""
+    if enabled(config, "recall_memory"):
+        raise Stop("recall_memory chưa được dự toán (thêm embedding và lời gọi rút trí nhớ): tắt trước khi chạy")
+    params = (enabled(config, "retrieve") or {}).get("params") or {}
+    chunks = params.get("max_chunks", 20)
+    chars = params.get("context_chars") or config.get("top_k", 5) * 4000
+    # đoạn đầu được giữ dù dài hơn ngân sách (tối đa 4.000 ký tự); 250 ký tự nhãn mỗi đoạn; 4.000 cho chỉ dẫn và khung
+    size = (chars + 4000 + chunks * 250 + 4000) * BYTES_PER_CHAR + len(question.encode("utf-8"))
+    usd = size * CHAT_IN_USD + CHAT_MAX_OUTPUT * CHAT_OUT_USD + embed_ceiling_usd(question) \
+        + suggestion_ceiling_usd(question)
+    if enabled(config, "rewrite_query"):
+        usd += (len(question.encode("utf-8")) + 4000) * CHAT_IN_USD + REWRITE_MAX_OUTPUT * CHAT_OUT_USD
+    return usd
+
+
+class Guard:
+    """Trần lượt chat và trần tiền. Giữ chỗ chi phí xấu nhất TRƯỚC mỗi yêu cầu; lỗi hoặc thiếu usage thì giữ nguyên
+    mức trần. Có store thì sổ được lưu cùng cache, chạy tiếp không bị đặt lại về 0."""
+
+    def __init__(self, max_calls: int, max_usd: float, store: "Store | None" = None):
+        self.max_calls, self.max_usd, self.store, self.errors = max_calls, max_usd, store, 0
+        saved = (store.get("ledger") if store else None) or {}
+        self.calls, self.usd = saved.get("calls", 0), saved.get("usd", 0.0)
+        self.retrievals = saved.get("retrievals", 0)    # retrieval-test của runner, ngoài các lượt chat
+        self.verify_usage = False    # bật ở --mode real: thiếu usage hoặc sai giá thì giữ nguyên phần giữ chỗ và dừng
+
+    def _save(self):
+        if self.store:
+            self.store.put("ledger", {"calls": self.calls, "usd": self.usd, "retrievals": self.retrievals})
+
+    def before_retrieval(self, ceiling: float):
+        self.reserve(ceiling)
+        self.retrievals += 1
+        self._save()
+
+    def reserve(self, usd: float):
+        if self.usd + usd > self.max_usd:
+            raise Stop(f"Sắp vượt trần {self.max_usd} USD (đã dùng và giữ chỗ khoảng {self.usd:.4f})")
+        self.usd += usd
+        self._save()
+
+    def before_chat(self, ceiling: float):
         if self.calls >= self.max_calls:
             raise Stop(f"Đạt trần {self.max_calls} lượt chat")
-        if self.usd + CHAT_CEILING_USD > self.max_usd:
-            raise Stop(f"Sắp vượt trần {self.max_usd} USD (đã dùng khoảng {self.usd:.4f})")
+        self.reserve(ceiling)
         self.calls += 1
-        self.usd += CHAT_CEILING_USD
+        self._save()
 
-    def settle(self, cost: float | None, refused: bool):
-        """Thay phần đặt trước bằng chi phí thật; cost_usd không gồm lời gọi gợi ý nên cộng thêm khi từ chối."""
-        if cost is not None:
-            self.usd += cost + (0.0002 if refused else 0) - CHAT_CEILING_USD
+    def settle(self, ceiling: float, cost: float | None, refused: bool, question: str):
+        """Thay phần giữ chỗ bằng chi phí thật. cost_usd (usage_logs) chỉ gồm lời gọi chat, nên cộng thêm trần của
+        embedding câu hỏi và của lời gọi gợi ý khi từ chối."""
+        if cost is None:
+            return
+        extra = embed_ceiling_usd(question) + (suggestion_ceiling_usd(question) if refused else 0)
+        self.usd += cost + extra - ceiling
+        self._save()
 
 
-def ask(backend, store: Store, key: str, agent_id: str, question: str, guard: Guard, retry_errors: bool) -> dict:
+def usage_problem(usage: dict) -> str | None:
+    """usage_logs của một lượt chat phải đủ token và cost_upstream đúng giá gpt-4o-mini (các cấu hình này không bật
+    web search, không có phí tìm kiếm). Giá 0 trong model_pricing hoặc đổi tên model làm cost bằng 0: bị bắt ở đây."""
+    tin, tout, cost = usage.get("token_input"), usage.get("token_output"), usage.get("cost_usd")
+    if not tin or not tout or cost is None:
+        return f"thiếu usage {usage}"
+    expected = tin * CHAT_IN_USD + tout * CHAT_OUT_USD
+    if abs(cost - expected) > expected * 1e-3:
+        return f"cost_upstream {cost} không khớp giá ({expected:.8f} cho {tin}+{tout} token)"
+    return None
+
+
+def ask(backend, store: Store, key: str, agent_id: str, question: str, guard: Guard, retry_errors: bool,
+        config: dict) -> dict:
     """Một lượt chat, không bao giờ gửi lại câu đã gửi (lượt chat không idempotent: trừ credit, gọi LLM)."""
     saved = store.get(key)
     if saved and not (retry_errors and saved.get("error")):
+        if saved.get("error", "").startswith("usage_check"):
+            raise Stop(saved["error"])
         return saved
     pending = store.get("pending:" + key)
     if pending:
@@ -470,7 +619,8 @@ def ask(backend, store: Store, key: str, agent_id: str, question: str, guard: Gu
         store.put("pending:" + key, None)
         if not (retry_errors and record.get("error")):
             return record
-    guard.before_chat()
+    ceiling = turn_ceiling_usd(config, question)
+    guard.before_chat(ceiling)
     conversation_id = backend.create_conversation(agent_id)
     store.put("pending:" + key, conversation_id)
     start = time.perf_counter()
@@ -479,7 +629,14 @@ def ask(backend, store: Store, key: str, agent_id: str, question: str, guard: Gu
         record = {"conversation_id": conversation_id, "message": message,
                   "wall_seconds": round(time.perf_counter() - start, 3), "usage": backend.usage(message["id"])}
         guard.errors = 0
-        guard.settle(record["usage"].get("cost_usd"), message.get("answer_status") == "INSUFFICIENT_EVIDENCE")
+        bad = usage_problem(record["usage"]) if guard.verify_usage else None
+        if bad:    # không settle: giữ nguyên mức trần đã giữ chỗ
+            record["error"] = "usage_check: " + bad
+            store.put(key, record)
+            store.put("pending:" + key, None)
+            raise Stop(record["error"])
+        guard.settle(ceiling, record["usage"].get("cost_usd"), message.get("answer_status") == "INSUFFICIENT_EVIDENCE",
+                     question)
     except (ApiError, urllib.error.URLError, TimeoutError, ConnectionError) as exc:
         record = {"conversation_id": conversation_id, "error": str(exc)[:300]}
         guard.errors += 1
@@ -490,16 +647,48 @@ def ask(backend, store: Store, key: str, agent_id: str, question: str, guard: Gu
     return record
 
 
+def context_problem(message: dict | None, post_hits: list) -> str | None:
+    """Truy hồi có đoạn qua cổng mà lượt chat không nhận khung ngữ cảnh: backend nuốt lỗi truy hồi rồi trả lời trơn.
+    Dấu hiệu: ChatService chỉ đặt answer_status khi khung ngữ cảnh đã được gửi (ReferenceContext.requiresStatus). Có
+    đoạn thì status là ANSWERED/PARTIAL/INSUFFICIENT_EVIDENCE/UNKNOWN, không bao giờ null. Khác bản của Khoa (xét
+    rag_sources rỗng) ở chỗ lượt nhận lại qua GET cũng kiểm được, và lượt từ chối thật không bị nghi nhầm."""
+    if not message or not post_hits or "answer_status" not in message or message["answer_status"] is not None:
+        return None
+    return f"no_context_sent: truy hồi có {len(post_hits)} đoạn mà lượt chat không có ngữ cảnh"
+
+
+def gate_contradiction(config: dict, pre: dict, post: dict) -> str | None:
+    """Sau cổng rỗng nhưng trước cổng có đoạn đạt ngưỡng: đó là lỗi truy hồi tạm thời, không phải cổng chặn."""
+    limit = ((enabled(config, "filter_relevance") or {}).get("params") or {}).get("max_distance")
+    if limit is None or post.get("hits") != [] or not pre.get("hits"):
+        return None
+    near = min((h["distance"] for h in pre["hits"] if h.get("distance") is not None), default=None)
+    if near is None or near > limit:
+        return None
+    return f"retrieval_failed: rỗng sau cổng dù đoạn gần nhất cách {near:.4f} <= {limit}"
+
+
+def question_too_long(text: str) -> bool:
+    # @Size của Java đếm đơn vị UTF-16, kể cả khi câu hỏi có emoji.
+    return len(text.encode("utf-16-le")) > 2 * MAX_QUESTION_CHARS
+
+
 def retrieve_all(backend, store: Store, agent: str, kb_print: str, effective: dict, version: str,
-                 questions: list[dict]) -> dict:
+                 questions: list[dict], guard: Guard | None = None) -> dict:
     out = {}
     for q in questions:
         key = "ret:" + digest(agent, kb_print, effective, version, q["question"])
         found = store.get(key)
-        if found is None:
-            if len(q["question"]) > MAX_QUESTION_CHARS:
+        if found is None and version != K3_VERSION and not store.refresh and store.get(
+                "ret:" + digest(agent, kb_print, effective, K3_VERSION, q["question"])) is not None:
+            raise Stop("Câu này đã có trong cache K3 nhưng mã truy hồi đã đổi từ đó. Chọn --replay-version "
+                       f"{K3_VERSION[:12]} (đọc lại số cũ, 0 lượt gọi) hoặc --refresh (đo lại, tốn embedding)")
+        if found is None or found.get("hits") == [] or found.get("error") == "question_too_long_for_retrieval_test":
+            if question_too_long(q["question"]):
                 found = {"error": "question_too_long_for_retrieval_test"}
             else:
+                if guard:
+                    guard.before_retrieval(embed_ceiling_usd(q["question"]))
                 found = {"hits": backend.retrieval_test(agent, q["question"])}
             # Không lưu danh sách rỗng: backend nuốt lỗi truy hồi (embedding, DB) thành danh sách rỗng, giống hệt lúc
             # cổng chặn hết. Lưu vào cache thì lỗi tạm thời thành kết quả vĩnh viễn (27/12: 926 bản ghi rỗng từ đợt
@@ -511,12 +700,12 @@ def retrieve_all(backend, store: Store, agent: str, kb_print: str, effective: di
 
 
 def retrieve_both(backend, store: Store, agent: str, kb_print: str, config: dict, version: str,
-                  questions: list[dict]) -> tuple[dict, dict, dict]:
+                  questions: list[dict], guard: Guard | None = None) -> tuple[dict, dict, dict]:
     """(trước cổng, sau cổng, cấu hình thực chạy). Để lại trên agent đúng cấu hình thật cho bước chat.
     Cổng gate_only không đổi danh sách khi còn ít nhất một đoạn, nên chỉ hỏi lại câu bị cổng chặn hết (đỡ một lần
     embedding mỗi câu). Lọc từng đoạn thì phải hỏi lại mọi câu."""
     effective = backend.put_config(agent, config)
-    post = retrieve_all(backend, store, agent, kb_print, effective, version, questions)
+    post = retrieve_all(backend, store, agent, kb_print, effective, version, questions, guard)
     gate = enabled(effective, "filter_relevance")
     if gate is None:
         return dict(post), post, effective
@@ -525,7 +714,7 @@ def retrieve_both(backend, store: Store, agent: str, kb_print: str, config: dict
     pre = dict(post)
     if again:
         pure = backend.put_config(agent, pure_retrieval(config))
-        pre.update(retrieve_all(backend, store, agent, kb_print, pure, version, again))
+        pre.update(retrieve_all(backend, store, agent, kb_print, pure, version, again, guard))
         backend.put_config(agent, config)
     return pre, post, effective
 
@@ -537,24 +726,32 @@ def restore_config(backend, store: Store, agent: str) -> None:
     try:
         if saved["config"] is None:
             backend.delete_config(agent)
-        else:
+        elif saved.get("mode") != "automatic":
             backend.put_config(agent, saved["config"])
+        elif backend.put_automatic(agent) != saved["config"]:
+            # Ảnh chụp Automatic của agent khác bản hiện hành: giữ đúng cấu hình, không lặng lẽ nâng cấp agent.
+            backend.put_config(agent, saved["config"])
+            print(f"CẢNH BÁO: agent {agent} giữ cấu hình Automatic đời cũ, đã trả đúng cấu hình nhưng ở chế độ Custom")
+            return    # giữ bản ghi orig để còn dấu vết
         store.put("orig:" + agent, None)
     except (ApiError, urllib.error.URLError, TimeoutError, ConnectionError) as exc:
         print(f"CẢNH BÁO: chưa khôi phục được cấu hình của agent {agent}: {exc}")
 
 
 def run(manifest: dict, datasets: list[str], codes: list[str], backend, store: Store, guard: Guard,
-        raw_path: pathlib.Path, retry_errors: bool = False, max_q: int | None = None) -> str | None:
+        raw_path: pathlib.Path, retry_errors: bool = False, max_q: int | None = None,
+        replay_version: str | None = None, only: dict | None = None) -> str | None:
     """Ghi raw.jsonl; trả về lý do dừng sớm (None nếu chạy hết)."""
-    version = code_version()
+    version = replay_version or code_version()
+    paid = None if replay_version else guard    # đọc lại cache thì không có lượt gọi nào để giữ chỗ
+    backend = ReplayOnly(backend) if replay_version else backend
     touched: list[str] = []
     with raw_path.open("w", encoding="utf-8") as raw:
         try:
             for ds in datasets:
                 spec = manifest["datasets"][ds]
                 data = load_dataset(spec)
-                questions = data["questions"][:max_q]
+                questions = pick(data["questions"], only, ds)[:max_q]
                 for code in codes:
                     config = rag_config_for(manifest, ds, code)
                     if config is None or code not in spec["agents"]:
@@ -564,10 +761,10 @@ def run(manifest: dict, datasets: list[str], codes: list[str], backend, store: S
                     agent = spec["agents"][code]
                     mapping, kb_print = check_knowledge_base(backend.knowledge_base(agent), spec, data["docs"], config)
                     if store.get("orig:" + agent) is None:    # lưu một lần, sống qua cả khi tiến trình bị giết
-                        store.put("orig:" + agent, {"config": backend.get_config(agent)})
+                        store.put("orig:" + agent, backend.get_state(agent))
                     touched.append(agent)
                     pre_all, post_all, effective = retrieve_both(backend, store, agent, kb_print, config, version,
-                                                                 questions)
+                                                                 questions, paid)
                     cache = {}
                     for q in questions:
                         pre, post = pre_all[q["qid"]], post_all[q["qid"]]
@@ -578,6 +775,8 @@ def run(manifest: dict, datasets: list[str], codes: list[str], backend, store: S
                         elif not pre["hits"]:
                             # kho vector có tài liệu mà không trả đoạn nào = truy hồi lỗi ngầm (backend nuốt lỗi)
                             record["error"] = "empty_retrieval"
+                        elif gate_contradiction(effective, pre, post):
+                            record["error"] = gate_contradiction(effective, pre, post)
                         else:
                             for phase, found in (("pre", pre), ("post", post)):
                                 record[f"{phase}_hits"] = found["hits"]
@@ -586,14 +785,15 @@ def run(manifest: dict, datasets: list[str], codes: list[str], backend, store: S
                             key = "chat:" + digest(ds, q["qid"], q["question"], agent, kb_print, effective, version,
                                                    manifest.get("model"), manifest.get("instructions_sha"),
                                                    [h["text"] for h in post["hits"]])
-                            record |= ask(backend, store, key, agent, q["question"], guard, retry_errors)
-                            wrong = model_problem(manifest, (record.get("message") or {}).get("model_used"))
+                            record |= ask(backend, store, key, agent, q["question"], guard, retry_errors, effective)
+                            wrong = (model_problem(manifest, (record.get("message") or {}).get("model_used"))
+                                     or context_problem(record.get("message"), post["hits"]))
                             if wrong:    # đánh dấu lỗi để không bị tính điểm và --retry-errors hỏi lại
                                 record["error"] = wrong
                                 store.put(key, {k: record[k] for k in ("conversation_id", "message", "error")})
                         raw.write(json.dumps(record, ensure_ascii=False) + "\n")
                         raw.flush()
-                        if record.get("error", "").startswith("wrong_model"):
+                        if record.get("error", "").startswith(("wrong_model", "no_context_sent")):
                             raise Stop(record["error"])
                     if check_knowledge_base(backend.knowledge_base(agent), spec, data["docs"], config)[1] != kb_print:
                         raise Stop(f"Kho của agent {agent} đã đổi trong lúc chạy, kết quả {ds} {code} không dùng được")
@@ -627,6 +827,9 @@ def process(record: dict) -> dict:
                 row[f"{phase}_right_doc"] = int(any(s[0] == q["doc_id"] for s in found))
         row["ctx_recall"], row["ctx_precision"] = row.get("post_recall"), row.get("post_precision")
         row["gated"] = int(not record["post_hits"])
+        if message is not None and not record["post_hits"] and "answer_status" in message:
+            # Cổng chặn hết mà status null: không phân biệt được chào hỏi với mất khung ngữ cảnh. Đếm riêng để đọc tay.
+            row["context_unverified"] = int(message["answer_status"] is None)
         row.update(rag_secondary.retrieval_metrics(q, record["pre_spans"], record["post_spans"]))
     if message is None:
         return row
@@ -673,6 +876,7 @@ def summarise(rows: list[dict]) -> tuple[list[dict], list[dict]]:
             item["cost_usd_per_q"] = mean(done, "cost_usd")[0]
             times = [r["wall_seconds"] for r in done if r.get("wall_seconds") is not None]
             item["p95_seconds"] = round(float(np.percentile(times, 95)), 3) if times else None
+            item["context_unverified"] = sum(r.get("context_unverified", 0) for r in done)
             item["sources_mismatch"] = sum(r.get("sources_match") == 0 for r in done)
             item["unlocated_chunks"] = sum(r.get("post_unlocated", 0) for r in done)
             summary.append(item)
@@ -708,6 +912,8 @@ def markdown(summary: list[dict], mode: str) -> str:
         by = {s["config"]: s for s in summary if s["dataset"] == ds}
         for code in CONFIGS:
             s = by.get(code)
+            if not s and CONFIGS[code].get("extra"):
+                continue
             cells = ["chưa đo" if not s or not key or s[key] is None else fmt[kind](s[key])
                      for _, key, kind in COLUMNS]
             lines.append(f"| {code} | " + " | ".join(cells) + f" | {s['errors'] if s else '-'} |")
@@ -732,25 +938,58 @@ def write_outputs(out: pathlib.Path, mode: str, info: dict) -> None:
     (out / "run_info.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def count(manifest: dict, datasets: list[str], codes: list[str], max_q: int | None) -> dict:
-    out = {"chat_calls": 0, "retrieval_tests_min": 0, "retrieval_tests": 0, "skipped": [], "too_long_questions": 0}
+def load_sample(path: str, which: str) -> tuple[dict[str, set], str]:
+    """({bộ: qid}, SHA-256 của tệp đã đổi về xuống dòng LF) để đối chiếu với bản đăng ký trước."""
+    data = pathlib.Path(path).read_bytes().replace(b"\r\n", b"\n")
+    body = json.loads(data)
+    key = "smoke" if which == "smoke" else "qids"
+    return {ds: set(v[key]) for ds, v in body["datasets"].items()}, hashlib.sha256(data).hexdigest()
+
+
+def pick(questions: list[dict], only: dict | None, dataset: str) -> list[dict]:
+    if only is None:
+        return questions
+    chosen = [q for q in questions if q["qid"] in only.get(dataset, ())]
+    if len(chosen) != len(only.get(dataset, ())):
+        raise Stop(f"{dataset}: mẫu có {len(only.get(dataset, ()))} qid, dữ liệu chỉ khớp {len(chosen)}")
+    return chosen
+
+
+def count(manifest: dict, datasets: list[str], codes: list[str], max_q: int | None, only: dict | None = None) -> dict:
+    out = {"chat_calls": 0, "retrieval_tests_min": 0, "retrieval_tests": 0, "skipped": [], "too_long_questions": 0,
+           "max_usd": 0.0}
     for ds in datasets:
         spec = manifest["datasets"][ds]
-        questions = load_dataset(spec)["questions"][:max_q]
-        long_q = sum(len(q["question"]) > MAX_QUESTION_CHARS for q in questions)
+        questions = pick(load_dataset(spec)["questions"], only, ds)[:max_q]
+        long_q = sum(question_too_long(q["question"]) for q in questions)
         out["too_long_questions"] += long_q
         for code in codes:
             if rag_config_for(manifest, ds, code) is None or code not in spec["agents"]:
                 out["skipped"].append(f"{ds}:{code}")
                 continue
             out["chat_calls"] += len(questions) - long_q
+            config = rag_config_for(manifest, ds, code)
+            out["max_usd"] += sum(turn_ceiling_usd(config, q["question"]) + 2 * embed_ceiling_usd(q["question"])
+                                  for q in questions if not question_too_long(q["question"]))
             out["retrieval_tests_min"] += len(questions) - long_q
             out["retrieval_tests"] += 2 * (len(questions) - long_q)
-    out["max_usd"] = round(out["chat_calls"] * CHAT_CEILING_USD, 4)
+    out["max_usd"] = round(out["max_usd"], 4)
     out["embedding_calls_max"] = out["retrieval_tests"] + out["chat_calls"]    # mỗi lần thử và mỗi chat embed lại
     out["suggestion_calls_max"] = out["chat_calls"]    # một lời gọi gợi ý khi từ chối, đã gộp trong max_usd
-    out["note"] = "max_usd là trần; chi phí thật đo sau 5 câu mỗi bộ. Chưa gồm embedding lúc nạp kho."
+    out["note"] = ("max_usd là trần xấu nhất (byte làm trần token, mọi câu dùng hết 1.024 token ra và bị từ chối); "
+                   "chi phí thật đo sau 5 câu mỗi bộ. Chưa gồm embedding lúc nạp kho.")
     return out
+
+
+def check_limits(ap, args) -> None:
+    """--mode real: trần phải là số dương hữu hạn. 0, số âm, NaN, infinity đều bị từ chối (NaN so sánh luôn sai nên
+    thành không có trần)."""
+    if not args.confirm_cost or args.max_calls is None or args.max_usd is None:
+        ap.error("--mode real cần --confirm-cost, --max-calls và --max-usd")
+    if args.max_calls <= 0:
+        ap.error("--max-calls phải là số nguyên dương")
+    if not (math.isfinite(args.max_usd) and args.max_usd > 0):
+        ap.error("--max-usd phải là số dương hữu hạn")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -758,17 +997,24 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--mode", choices=["count", "offline", "mock", "real"], required=True)
     ap.add_argument("--manifest")
     ap.add_argument("--datasets", nargs="+")
-    ap.add_argument("--configs", nargs="+", choices=list(CONFIGS), default=list(CONFIGS))
+    ap.add_argument("--configs", nargs="+", choices=list(CONFIGS), default=DEFAULT_CODES)
     ap.add_argument("--max-q", type=int)
+    ap.add_argument("--sample", help="tệp qid đã khóa (make_dev_sample.py)")
+    ap.add_argument("--sample-set", choices=["smoke", "all"], default="all")
     ap.add_argument("--question-mode", choices=["original", "title+question"],
                     help="ghi đè question_mode của Qasper (chẩn đoán trên dev)")
     ap.add_argument("--max-calls", type=int)
     ap.add_argument("--max-usd", type=float)
     ap.add_argument("--confirm-cost", action="store_true", help="đã được Hùng duyệt chi phí (D1)")
     ap.add_argument("--retry-errors", action="store_true", help="gửi lại các câu đã lỗi (có thể tốn thêm tiền)")
+    ap.add_argument("--provider", choices=["openai", "fake"],
+                    help="bắt buộc ở --mode real: nhà cung cấp mà LiteLLM của backend đang trỏ tới")
     ap.add_argument("--usage-db", help="tên container postgres để đọc token và chi phí, vd. conduit-postgres")
     ap.add_argument("--store", default=str(e.HERE / "cache" / "product-eval.sqlite"))
     ap.add_argument("--out")
+    cache = ap.add_mutually_exclusive_group()
+    cache.add_argument("--replay-version", help="đọc lại cache của phiên bản mã này, chặn mọi lượt gọi có phí")
+    cache.add_argument("--refresh", action="store_true", help="đo lại câu đã có trong cache K3 (tốn embedding)")
     args = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -787,28 +1033,37 @@ def main(argv: list[str] | None = None) -> None:
     datasets = args.datasets or list(manifest["datasets"])
     if args.question_mode and "qasper" in manifest["datasets"]:
         manifest["datasets"]["qasper"]["question_mode"] = args.question_mode
+    only, sample_sha = load_sample(args.sample, args.sample_set) if args.sample else (None, None)
     if args.mode == "count":
-        print(json.dumps(count(manifest, datasets, args.configs, args.max_q), ensure_ascii=False, indent=1))
+        print(json.dumps(count(manifest, datasets, args.configs, args.max_q, only), ensure_ascii=False, indent=1))
         return
     if args.mode == "real":
-        if not args.confirm_cost or args.max_calls is None or args.max_usd is None:
-            ap.error("--mode real cần --confirm-cost, --max-calls và --max-usd")
+        check_limits(ap, args)
+        if not args.provider or not args.usage_db:
+            ap.error("--mode real cần --provider và --usage-db (kiểm token và chi phí từng lượt)")
         backend = HttpBackend(manifest.get("api", DEFAULT_API), args.usage_db)
-        store = Store(args.store)
+        store = Store(args.store, args.refresh)
+        try:
+            bind_provider(store, args.provider, bool(args.replay_version))
+        except Stop as exc:
+            ap.error(str(exc))
     else:
         backend = MockBackend(manifest, {ds: load_dataset(manifest["datasets"][ds]) for ds in datasets})
         store = Store(":memory:")
-    guard = Guard(args.max_calls or 10 ** 9, args.max_usd or float("inf"))
+    guard = Guard(10 ** 9 if args.max_calls is None else args.max_calls,
+                  float("inf") if args.max_usd is None else args.max_usd, store)
+    guard.verify_usage = args.mode == "real"
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out = pathlib.Path(args.out) if args.out else e.HERE / "results" / f"rag-product-{args.mode}-{stamp}"
     if (out / "raw.jsonl").exists() and args.mode == "real":
         out = out.with_name(out.name + "-" + stamp)     # không ghi đè kết quả cũ; câu đã hỏi vẫn lấy từ store
     out.mkdir(parents=True, exist_ok=True)
     stopped = run(manifest, datasets, args.configs, backend, store, guard, out / "raw.jsonl", args.retry_errors,
-                  args.max_q)
+                  args.max_q, args.replay_version, only)
     info = {"mode": args.mode, "timestamp": stamp, "manifest": manifest, "datasets": datasets, "configs": args.configs,
-            "code_version": code_version(), "chat_calls": guard.calls, "usd_estimate": round(guard.usd, 4),
-            "stopped": stopped}
+            "code_version": args.replay_version or code_version(), "chat_calls": guard.calls, "usd_estimate": round(guard.usd, 4),
+            "retrieval_tests": guard.retrievals, "provider": args.provider,
+            "stopped": stopped, "sample_sha256": sample_sha, "sample_set": args.sample_set if args.sample else None}
     write_outputs(out, args.mode, info)
     print(json.dumps({"chat_calls": guard.calls, "stopped": stopped}, ensure_ascii=False), "->", out)
 

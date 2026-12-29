@@ -42,10 +42,20 @@ sys.stdout.reconfigure(encoding="utf-8")
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import prepare_data as pd  # noqa: E402
-from prepare_final import QASPER_DEV, QASPER_TRAIN, used_questions  # noqa: E402
+from prepare_final import QASPER_DEV, QASPER_TRAIN  # noqa: E402
 from prepare_task83 import mlqa_gold, qasper_gold  # noqa: E402
 
 OUT = HERE / "data" / "prepared-k1"
+PINNED = HERE / "k1_used_questions.json"  # ghim tại commit 92d4337, không quét results/ (tập đó lớn dần)
+# SHA-256 questions.jsonl đã đăng ký (log-khoa.md 27/12). Dựng ra khác là sai môi trường hoặc sai dữ liệu gốc.
+REGISTERED = {
+    "qasper": {"dev": "517b8273858ca6bab78d990be90f202a00b9c91caa9a8145480ff7c2bd2eaab7",
+              "test": "6bd28db30eadcf08eb403c29ab90dbd4f2f17eb5d8d66ab7c6e328d1ac393bd2"},
+    "conditionalqa": {"dev": "6f59609dbe9b7b3401d4780e2bcaa0f49a94213c152ff91466ba412ba5831384",
+                     "test": "0d7ecf77c34e10f992b86594ffc244de8ab8ea5d8e8cf447396c2d79b6178894"},
+    "mlqa": {"dev": "99ac5169a72b67db3f743df5c304fa158e9d648bb1139db27d355ecbef4ea775",
+            "test": "6ebbfe06cace0bb0c7d176b066233669816987053ad587174a2052702d136dbb"},
+}
 SEED = 42
 N_TEST_ANS = 150
 N_TEST_UNANS = 50
@@ -57,6 +67,11 @@ MAX_FILE_BYTES = 5 * 1024 * 1024  # app.knowledge-base.max-file-bytes
 MAX_FILE_NAME = 255  # KnowledgeBaseService.MAX_FILE_NAME_LENGTH
 EMBED_USD_PER_M = 0.02  # text-embedding-3-small
 LONG_QUESTION = 500  # RetrievalTestRequest @Size(max = 500) tại thời điểm viết
+
+
+def pinned_questions() -> tuple[set[str], set[str]]:
+    data = json.loads(PINNED.read_text(encoding="utf-8"))
+    return set(data["qids"]), set(data["questions"])
 
 
 def norm_text(s: str) -> str:
@@ -344,7 +359,10 @@ def main() -> None:
     args.datasets = args.datasets or list(BUILDERS)
     if set(args.datasets) - set(BUILDERS):
         ap.error(f"bộ lạ: {set(args.datasets) - set(BUILDERS)}")
-    used, used_text_raw, _ = used_questions()
+    exists = [d for d in args.datasets if (OUT / d).exists()]
+    if exists:
+        sys.exit(f"{', '.join(exists)}: đã có trong {OUT}. Không dựng đè bộ đã đăng ký; muốn dựng lại thì tự dời đi.")
+    used, used_text_raw = pinned_questions()
     used_text = {norm_text(t) for t in used_text_raw}
     print(f"Câu đã dùng (file đã commit): {len(used)} qid, {len(used_text)} câu theo chữ")
     count_tokens, tokenizer = token_counter()
@@ -361,6 +379,8 @@ def main() -> None:
               f"{c['tokens']:,} token ~ {c['embed_usd_per_full_index']} USD/lần lập chỉ mục")
         for split in ("dev", "test"):
             s = r[split]
+            if s["questions_sha256"] != REGISTERED[name][split]:
+                sys.exit(f"{name}/{split}: SHA-256 {s['questions_sha256']} khác bản đã đăng ký, KHÔNG dùng tập này")
             print(f"  {split}: {s['questions']} câu ({s['answerable']} có đáp án, {s['not_answerable']} không), "
                   f"dài nhất {s['question_chars_max']} ký tự, {s[f'question_over_{LONG_QUESTION}']} câu > "
                   f"{LONG_QUESTION}, sha256 {s['questions_sha256'][:12]}…")

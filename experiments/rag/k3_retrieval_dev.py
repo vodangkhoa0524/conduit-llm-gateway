@@ -6,9 +6,8 @@ Dùng lại hàm của runner H3 (eval_rag_product): kiểm kho (check_knowledge
 cache/product-eval.sqlite, cùng khóa), nên H3 dùng lại các lượt truy hồi này, không embed lần hai.
 
 Khác runner (ghi rõ vì là sửa có chủ đích):
-  - Giới hạn câu hỏi 2.000 ký tự như backend (RetrievalTestRequest), runner còn 500.
   - Định vị đoạn của R3/R4 bỏ `metadata_prefix` trước khi cắt lại (chunk_text của kho có tiền tố giống kho plain);
-    runner hiện ném ValueError ở chỗ này (review K6).
+    runner cũng xử lý tiền tố khi định vị đoạn.
   - R2h: kho plain + bm25 + bm25_metadata (tiêu đề chỉ vào BM25). Chỉ để chẩn đoán dev, không vào bảng cuối.
   - S1000: structure-1000, ứng viên cấu hình luật K4 (chỉ có kho ở luat-dat-dai). Mã chọn được ghi vào R5 bằng
     k3_index.py --r5 trước khi chạy test.
@@ -45,7 +44,6 @@ CODES = ("R0", "R1", "R2", "R2h", "R3", "R4", "S1000", "RL", "RL2")
 # So sánh mô tả trên dev (không phải kiểm định chính; kiểm định chính là của bảng test, tasks.md mục 3).
 PAIRS = (("R2", "R1"), ("R2h", "R1"), ("R3", "R1"), ("R4", "R2"), ("R4", "R2h"), ("R1", "R0"), ("S1000", "R1"),
          ("RL", "R1"), ("RL2", "R2"))       # RL/RL2: cắt tới khoản, điểm (kho legal, chỉ luật, thêm 27/12)
-BACKEND_MAX_QUESTION_CHARS = 2000            # RetrievalTestRequest.MAX_QUESTION_CHARS
 PRICE_PER_TOKEN = k3_index.PRICE_PER_TOKEN
 
 
@@ -113,7 +111,7 @@ def count(manifest: dict, datasets: list[str], codes: list[str], max_q: int | No
     out = {"retrieval_tests_max": 0, "tokens_max": 0, "too_long": 0, "by_dataset": {}}
     for ds in datasets:
         questions = p.load_dataset(manifest["datasets"][ds])["questions"][:max_q]
-        ok = [q for q in questions if len(q["question"]) <= BACKEND_MAX_QUESTION_CHARS]
+        ok = [q for q in questions if not p.question_too_long(q["question"])]
         tokens = sum(question_tokens(q["question"]) for q in ok)
         n_codes = sum(1 for d, *_ in plan(manifest, [ds], codes, max_q) if d == ds)
         # Tối đa 2 lượt mỗi câu mỗi mã (lượt sau cổng + lượt thuần nếu cổng chặn hết); thường gần 1.
@@ -127,9 +125,9 @@ def count(manifest: dict, datasets: list[str], codes: list[str], max_q: int | No
 
 
 def measure(manifest: dict, datasets: list[str], codes: list[str], backend, store: p.Store,
-            max_q: int | None) -> tuple[list[dict], str | None]:
-    saved_limit, p.MAX_QUESTION_CHARS = p.MAX_QUESTION_CHARS, BACKEND_MAX_QUESTION_CHARS   # runner 500, backend 2.000
-    version, rows, touched, stopped = p.code_version(), [], [], None
+            max_q: int | None, replay_version: str | None = None) -> tuple[list[dict], str | None]:
+    version, rows, touched, stopped = replay_version or p.code_version(), [], [], None
+    backend = p.ReplayOnly(backend) if replay_version else backend
     data = {ds: p.load_dataset(manifest["datasets"][ds]) for ds in datasets}
     try:
         for ds, code, agent, config in plan(manifest, datasets, codes, max_q):
@@ -137,7 +135,7 @@ def measure(manifest: dict, datasets: list[str], codes: list[str], backend, stor
             p.check_config(config)
             mapping, kb_print = p.check_knowledge_base(backend.knowledge_base(agent), spec, data[ds]["docs"], config)
             if store.get("orig:" + agent) is None:
-                store.put("orig:" + agent, {"config": backend.get_config(agent)})
+                store.put("orig:" + agent, backend.get_state(agent))
             touched.append(agent)
             pre_all, post_all, effective = p.retrieve_both(backend, store, agent, kb_print, config, version, questions)
             located_with, cache = without_prefix(effective), {}
@@ -148,6 +146,8 @@ def measure(manifest: dict, datasets: list[str], codes: list[str], backend, stor
                     record["error"] = pre.get("error") or post["error"]
                 elif not pre["hits"]:
                     record["error"] = "empty_retrieval"
+                elif p.gate_contradiction(effective, pre, post):
+                    record["error"] = p.gate_contradiction(effective, pre, post)
                 else:
                     for phase, found in (("pre", pre), ("post", post)):
                         record[f"{phase}_hits"] = found["hits"]
@@ -162,7 +162,6 @@ def measure(manifest: dict, datasets: list[str], codes: list[str], backend, stor
     except (p.Stop, p.ApiError, OSError) as exc:
         stopped = str(exc)
     finally:
-        p.MAX_QUESTION_CHARS = saved_limit
         for agent in dict.fromkeys(touched):
             p.restore_config(backend, store, agent)
     return rows, stopped
@@ -235,6 +234,9 @@ def main(argv=None) -> None:
     ap.add_argument("--confirm-cost", action="store_true", help="đã được Hùng duyệt chi phí (D1)")
     ap.add_argument("--store", default=str(e.HERE / "cache" / "product-eval.sqlite"))
     ap.add_argument("--out")
+    cache = ap.add_mutually_exclusive_group()
+    cache.add_argument("--replay-version", help="đọc lại cache của phiên bản mã này, chặn mọi lượt gọi có phí")
+    cache.add_argument("--refresh", action="store_true", help="đo lại câu đã có trong cache K3 (tốn embedding)")
     args = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
@@ -255,10 +257,9 @@ def main(argv=None) -> None:
         print(json.dumps(count(manifest, datasets, args.configs, args.max_q), ensure_ascii=False, indent=1))
         return
     if args.mode == "real":
-        if not args.confirm_cost or args.max_calls is None or args.max_usd is None:
-            ap.error("--mode real cần --confirm-cost, --max-calls và --max-usd")
+        p.check_limits(ap, args)
         backend = CallGuard(p.HttpBackend(manifest.get("api", p.DEFAULT_API)), args.max_calls, args.max_usd)
-        store = p.Store(args.store)
+        store = p.Store(args.store, args.refresh)
     else:
         backend = MockBackend(manifest, {ds: p.load_dataset(manifest["datasets"][ds]) for ds in datasets})
         store = p.Store(":memory:")
@@ -266,7 +267,7 @@ def main(argv=None) -> None:
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out = pathlib.Path(args.out) if args.out else e.HERE / "results" / f"k3-retrieval-dev-{args.mode}-{stamp}"
     out.mkdir(parents=True, exist_ok=True)
-    rows, stopped = measure(manifest, datasets, args.configs, backend, store, args.max_q)
+    rows, stopped = measure(manifest, datasets, args.configs, backend, store, args.max_q, args.replay_version)
     summary, compare = summarise(rows)
     if rows:
         write_csv(out / "per_question.csv", rows)
@@ -277,7 +278,7 @@ def main(argv=None) -> None:
     info = {"mode": args.mode, "timestamp": stamp, "datasets": datasets, "configs": args.configs, "max_q": args.max_q,
             "split": "dev", "stopped": stopped, "rows": len(rows),
             "retrieval_calls": getattr(backend, "calls", None), "embedding_usd_est": getattr(backend, "usd", None),
-            "code_version": p.code_version()}
+            "code_version": args.replay_version or p.code_version()}
     (out / "run_info.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
     for row in summary:
         print(json.dumps(row, ensure_ascii=False))

@@ -11,6 +11,21 @@ def step(config, name):
 
 
 class ConfigTest(unittest.TestCase):
+    def test_large_budget_and_scope_codes_change_only_the_retrieve_step(self):
+        c = k.code_configs()
+        large = {"context_chars": 10000, "max_chunks": 40}
+        expected = {"R3S": ("R3", {"context_chars": 5000, "document_scope": True}),
+                    "R3SL": ("R3", large | {"document_scope": True}), "R3L": ("R3", large),
+                    "R4L": ("R4", large | {"bm25": True, "bm25_metadata": True})}
+        for code, (base, params) in expected.items():
+            self.assertEqual(params, step(c[code], "retrieve")["params"], code)
+            self.assertEqual(c[base]["chunking"], c[code]["chunking"], code)
+            self.assertEqual([s for s in c[base]["pipeline"] if s["step"] != "retrieve"],
+                             [s for s in c[code]["pipeline"] if s["step"] != "retrieve"], code)
+            self.assertEqual("meta", k.index_of(code))
+            self.assertNotIn(code, runner.DEFAULT_CODES)
+            self.assertIsNone(runner.rag_config_for({}, "qasper", code))
+
     def test_codes_share_indexes_and_only_differ_where_intended(self):
         c = k.code_configs()
         self.assertEqual(c["R1"]["chunking"], c["R2"]["chunking"])
@@ -35,12 +50,12 @@ class ConfigTest(unittest.TestCase):
     def test_manifest_points_codes_to_the_agent_of_their_index(self):
         m = k.manifest("http://x/api", {("qasper", "plain"): "A", ("qasper", "meta"): "B", ("mlqa", "plain"): "C"},
                        {"qasper": {"1.txt": "1"}, "mlqa": {"Adele.txt": "Adele"}}, ["plain", "meta"], "dev")
-        self.assertEqual(m["datasets"]["qasper"]["agents"], {"R1": "A", "R2": "A", "R2h": "A", "R3": "B", "R4": "B"})
+        self.assertEqual(m["datasets"]["qasper"]["agents"], {"R1": "A", "R2": "A", "R2h": "A"} | dict.fromkeys(("R3", "R4", "R3S", "R3SL", "R3L", "R4L"), "B"))
         self.assertEqual(m["datasets"]["qasper"]["question_mode"], "title+question")
         self.assertEqual(m["datasets"]["mlqa"]["agents"], {"R1": "C", "R2": "C", "R2h": "C"})
         self.assertNotIn("question_mode", m["datasets"]["mlqa"])
         self.assertEqual(m["datasets"]["mlqa"]["data"], ["data/prepared-k1/mlqa/dev"])
-        self.assertEqual(sorted(m["rag_config"]), ["R1", "R2", "R2h", "R3", "R4"])
+        self.assertEqual(sorted(m["rag_config"]), ["R1", "R2", "R2h", "R3", "R3L", "R3S", "R3SL", "R4", "R4L"])
 
     def test_runner_refuses_r3_on_a_plain_index(self):
         docs = {"1": "text"}

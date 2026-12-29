@@ -1,0 +1,23 @@
+# LiteLLM chỉ để embedding câu hỏi dev, mỗi yêu cầu gửi ĐÚNG MỘT lần tới OpenAI. Dùng với embed_questions.py.
+# Vì sao không dùng proxy-configs/litellm/config.yaml: đo ngày 29/12 bằng máy chủ giả, cấu hình đó gửi lại lỗi 500 tới
+# 3 lần và lỗi 429 tới 9 lần, dù yêu cầu có num_retries=0 (retry_policy và retry của OpenAI SDK chồng lên nhau).
+# SỬA 29/12: cấu hình này KHÔNG đủ cho embedding nếu thiếu biến môi trường DEFAULT_MAX_RETRIES=0 (LiteLLM coi
+# max_retries: 0 là chưa đặt và gửi lại 2 lần). Xem litellm-eval-once.yaml.
+model_list:
+  - model_name: text-embedding-3-small
+    litellm_params:
+      model: openai/text-embedding-3-small
+      api_key: os.environ/OPENAI_API_KEY
+      max_retries: 0
+      num_retries: 0
+    model_info:
+      mode: embedding
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+litellm_settings:
+  num_retries: 0
+router_settings:
+  num_retries: 0
+  max_fallbacks: 0
+  disable_cooldowns: true
+  timeout: 45

@@ -162,5 +162,31 @@ class PreflightTest(Fixture):
         backend.put_config.assert_not_called()
 
 
+class EvalLiteLlmCheckTest(unittest.TestCase):
+    def setUp(self):
+        self.config = (pre.p.e.HERE / "litellm-eval-once.yaml").read_text(encoding="utf-8")
+        self.callback = (pre.p.e.HERE / "litellm_usage_log.py").read_text(encoding="utf-8")
+
+    def problems(self, config=None, env=("DEFAULT_MAX_RETRIES=0",), provider="openai"):
+        inspect = {"Config": {"Env": list(env)}, "Args": ["--config", "/app/config.yaml"], "State": {"Running": True},
+                   "NetworkSettings": {"Ports": {"4000/tcp": [{"HostPort": "4610"}]}}}
+        return pre.eval_litellm_problems(inspect, config or self.config, self.callback, provider, 4610)
+
+    def test_only_the_reviewed_config_with_no_hidden_retry_passes(self):
+        self.assertEqual([], self.problems())
+        self.assertIn("thiếu DEFAULT_MAX_RETRIES=0", self.problems(env=()))
+        for changed in (self.config.replace("num_retries: 0", "num_retries: 2", 1),
+                        self.config + "  fallbacks: [{gpt-4o-mini: [claude-haiku]}]\n",
+                        self.config.replace("openai/gpt-4o-mini", "openai/gpt-4o")):
+            self.assertTrue(self.problems(changed))
+
+    def test_fake_api_base_and_key_values_never_reach_a_real_run(self):
+        fake = self.config.replace("      max_retries: 0\n", "      max_retries: 0\n      api_base: http://x/v1\n")
+        self.assertEqual([], self.problems(fake, provider="fake"))
+        self.assertTrue(self.problems(fake))
+        found = self.problems(env=("DEFAULT_MAX_RETRIES=0", "OPENAI_BASE_URL=http://secret-value"))
+        self.assertEqual(["không được đặt OPENAI_BASE_URL"], found)
+
+
 if __name__ == "__main__":
     unittest.main()

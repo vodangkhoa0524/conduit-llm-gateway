@@ -1,0 +1,35 @@
+# LiteLLM cho đánh giá đầu-cuối trên dev (dev-e2e-dang-ky.md): mỗi yêu cầu đi tới nhà cung cấp ĐÚNG MỘT lần, không
+# retry, không fallback, chỉ gpt-4o-mini và embedding. Cùng lý do với litellm-embed-once.yaml (cấu hình thường gửi lại
+# 429 tới 9 lần). Không dùng cho sản phẩm. Kiểm bằng check_eval_calls.py với nhà cung cấp giả.
+# BẮT BUỘC chạy container với biến môi trường DEFAULT_MAX_RETRIES=0: đường embedding của LiteLLM v1.83.14 viết
+# `max_retries or DEFAULT_MAX_RETRIES` (llms/openai/openai.py) nên max_retries: 0 bên dưới bị coi là chưa đặt, gửi lại
+# 2 lần (đo 29/12 bằng check_eval_calls.py: 3 yêu cầu khi nhà cung cấp trả 429/500).
+#   docker run -d -p 127.0.0.1:4610:4000 -e DEFAULT_MAX_RETRIES=0 -e OPENAI_API_KEY -e LITELLM_MASTER_KEY \
+#     -v <tệp này>:/app/config.yaml:ro -v <litellm_usage_log.py>:/app/litellm_usage_log.py:ro ghcr.io/berriai/litellm:v1.83.14-stable --config /app/config.yaml --port 4000
+model_list:
+  - model_name: gpt-4o-mini
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
+      max_retries: 0
+      num_retries: 0
+    model_info:
+      id: gpt-4o-mini
+  - model_name: text-embedding-3-small
+    litellm_params:
+      model: openai/text-embedding-3-small
+      api_key: os.environ/OPENAI_API_KEY
+      max_retries: 0
+      num_retries: 0
+    model_info:
+      mode: embedding
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+litellm_settings:
+  num_retries: 0
+  callbacks: litellm_usage_log.instance    # mount litellm_usage_log.py vào /app
+router_settings:
+  num_retries: 0
+  max_fallbacks: 0
+  disable_cooldowns: true
+  timeout: 45

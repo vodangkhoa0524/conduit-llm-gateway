@@ -14,6 +14,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import urllib.parse
 import urllib.request
@@ -25,7 +26,8 @@ CREDIT_PER_QUESTION = 7000    # ước lượng dư: ~4.100 token x 1,5; đối 
 OK, FAIL, MANUAL = "ĐẠT", "TRƯỢT", "TAY"
 
 
-def static_checks(manifest: dict, datasets: list[str], codes: list[str], litellm_text: str) -> list[tuple]:
+def static_checks(manifest: dict, datasets: list[str], codes: list[str], litellm_text: str,
+                  eval_once: bool = False) -> list[tuple]:
     out = []
     api = urllib.parse.urlparse(manifest.get("api", p.DEFAULT_API))
     out.append((OK if api.path.rstrip("/") == "/api" else FAIL, "URL backend", f"{api.geturl()} (cần context-path /api)"))
@@ -39,7 +41,7 @@ def static_checks(manifest: dict, datasets: list[str], codes: list[str], litellm
             out.append((FAIL, f"Dữ liệu {ds}", str(exc)))
             continue
         qs = data["questions"]
-        long_q = sum(len(q["question"]) > p.MAX_QUESTION_CHARS for q in qs)
+        long_q = sum(p.question_too_long(q["question"]) for q in qs)
         out.append((OK, f"Dữ liệu {ds}", f"{len(data['docs'])} tài liệu, {len(qs)} câu "
                     f"({sum(q['answerable'] for q in qs)} có đáp án), question_mode={spec.get('question_mode', 'original')}"))
         if ds == "qasper" and spec.get("question_mode") != "title+question":
@@ -63,12 +65,62 @@ def static_checks(manifest: dict, datasets: list[str], codes: list[str], litellm
     out.append((OK if "model_name: gpt-4o-mini" in litellm_text else FAIL, "LiteLLM có alias gpt-4o-mini", ""))
     out.append((FAIL if "gpt-4o-mini" in targets else OK, "Fallback của gpt-4o-mini",
                 f"fallbacks chỉ khai cho: {', '.join(targets) or 'không có'}"))
-    out.append((MANUAL, "Retry ẩn của LiteLLM", "retry_policy vẫn thử lại lỗi tạm thời (timeout/429/5xx) và backend không "
-                "đọc header retry; sau mỗi đợt xem `docker logs conduit-litellm` và đối chiếu số lượt ở nhà cung cấp"))
+    if not eval_once:    # cấu hình đánh giá: retry được kiểm bằng eval_litellm_problems
+        out.append((MANUAL, "Retry ẩn của LiteLLM", "retry_policy vẫn thử lại lỗi tạm thời (timeout/429/5xx) và backend không "
+                    "đọc header retry; sau mỗi đợt xem `docker logs conduit-litellm` và đối chiếu số lượt ở nhà cung cấp"))
     out.append((MANUAL, "Biến môi trường của backend", "chạy backend với CHAT_DEFAULT_MODEL=gpt-4o-mini, "
                 "LITELLM_MASTER_KEY đúng, KHÔNG đặt RAG_HARDENED_CONTEXT=false; chỉ xác nhận được model sau lượt chat đầu "
                 "(runner tự dừng nếu khác)"))
     return out
+
+
+def eval_litellm_problems(inspect: dict, config: str, callback: str, provider: str, port: int) -> list[str]:
+    """Container LiteLLM của đánh giá phải chạy đúng tệp đã kiểm bằng check_eval_calls.py (chỉ gpt-4o-mini và
+    embedding, không fallback, không retry). Nhà cung cấp giả được phép thêm api_base, bản thật thì không.
+    Chỉ trả về tên mục sai, không trả giá trị biến môi trường hay nội dung cấu hình."""
+    def lines(text: str) -> list[str]:
+        return text.replace("\r\n", "\n").rstrip("\n").split("\n")
+
+    env = dict(item.split("=", 1) for item in inspect["Config"]["Env"])
+    got = lines(config)
+    if provider == "fake":
+        got = [x for x in got if not x.strip().startswith("api_base:")]
+    out = []
+    if got != lines((p.e.HERE / "litellm-eval-once.yaml").read_text(encoding="utf-8")):
+        out.append("config.yaml khác litellm-eval-once.yaml")
+    if lines(callback) != lines((p.e.HERE / "litellm_usage_log.py").read_text(encoding="utf-8")):
+        out.append("litellm_usage_log.py khác bản trong repo")
+    if env.get("DEFAULT_MAX_RETRIES") != "0":
+        out.append("thiếu DEFAULT_MAX_RETRIES=0")
+    forbidden = ["DATABASE_URL", "STORE_MODEL_IN_DB", "CONFIG_FILE_PATH"]
+    if provider == "openai":
+        forbidden += ["OPENAI_API_BASE", "OPENAI_BASE_URL"]
+    out += [f"không được đặt {name}" for name in forbidden if env.get(name)]
+    if "/app/config.yaml" not in (inspect.get("Args") or []):
+        out.append("tiến trình không chạy --config /app/config.yaml")
+    bindings = [b for v in (inspect["NetworkSettings"]["Ports"] or {}).values() for b in (v or [])]
+    if str(port) not in [b["HostPort"] for b in bindings]:
+        out.append(f"container không mở cổng {port}")
+    if not inspect["State"]["Running"]:
+        out.append("container không chạy")
+    return out
+
+
+def check_eval_litellm(name: str, provider: str, proxy: str) -> tuple:
+    def docker(*args: str) -> str:
+        done = subprocess.run(["docker", *args], capture_output=True, timeout=60)
+        if done.returncode:
+            raise p.Stop(f"docker {args[0]} {name} lỗi (mã {done.returncode})")
+        return done.stdout.decode("utf-8")
+
+    try:
+        problems = eval_litellm_problems(
+            json.loads(docker("inspect", name))[0], docker("exec", name, "cat", "/app/config.yaml"),
+            docker("exec", name, "cat", "/app/litellm_usage_log.py"), provider, urllib.parse.urlparse(proxy).port)
+    except (p.Stop, OSError, KeyError, ValueError, subprocess.TimeoutExpired) as exc:
+        problems = [str(exc)[:200]]
+    return (FAIL if problems else OK, f"LiteLLM đánh giá ({name}, {provider})",
+            "; ".join(problems) or "đúng tệp eval-once, DEFAULT_MAX_RETRIES=0")
 
 
 def get_json(url: str, token: str | None = None):
@@ -135,13 +187,21 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--datasets", nargs="+")
-    ap.add_argument("--configs", nargs="+", choices=list(p.CONFIGS), default=list(p.CONFIGS))
+    ap.add_argument("--configs", nargs="+", choices=list(p.CONFIGS), default=p.DEFAULT_CODES)
     ap.add_argument("--live", action="store_true")
+    ap.add_argument("--litellm-container", help="kiểm container LiteLLM của đánh giá (litellm-eval-once.yaml) thay vì "
+                    "cấu hình LiteLLM mặc định; chỉ đọc bằng docker inspect/exec, không gọi nhà cung cấp")
+    ap.add_argument("--provider", choices=["openai", "fake"], default="openai")
     args = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     manifest = json.loads(pathlib.Path(args.manifest).read_text(encoding="utf-8"))
     datasets = args.datasets or list(manifest["datasets"])
-    results = static_checks(manifest, datasets, args.configs, LITELLM_CONFIG.read_text(encoding="utf-8"))
+    config = p.e.HERE / "litellm-eval-once.yaml" if args.litellm_container else LITELLM_CONFIG
+    results = static_checks(manifest, datasets, args.configs, config.read_text(encoding="utf-8"),
+                            bool(args.litellm_container))
+    if args.litellm_container:
+        proxy = os.environ.get("LITELLM_BASE_URL", "http://localhost:4000/v1")
+        results.append(check_eval_litellm(args.litellm_container, args.provider, proxy))
     if args.live:
         backend = p.HttpBackend(manifest.get("api", p.DEFAULT_API))
         results += live_checks(manifest, datasets, args.configs, backend)
