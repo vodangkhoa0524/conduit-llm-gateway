@@ -1,0 +1,14 @@
+{
+ "code_version": "a36969526e260a90989dfa68c437cf9e0c4302bdfb5285b6a748a131cc4d951e",
+ "provider": "openai",
+ "ledger": {
+  "calls": 45,
+  "usd": 0.04460194000000001,
+  "retrievals": 47
+ },
+ "turns": 45,
+ "chat_reusable": 45,
+ "retrieval_cached": 43,
+ "retrieval_to_repeat": 2,
+ "missing": []
+}

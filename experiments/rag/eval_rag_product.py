@@ -545,6 +545,89 @@ def turn_ceiling_usd(config: dict, question: str) -> float:
     return usd
 
 
+def call_kind(row: dict) -> str:
+    if "embedding" in (row.get("call_type") or ""):
+        return "embedding"
+    return {CHAT_MAX_OUTPUT: "chat", SUGGEST_MAX_OUTPUT: "suggestion",
+            REWRITE_MAX_OUTPUT: "rewrite"}.get(row.get("max_tokens"), "other")
+
+
+def embedded_text(row: dict) -> str:
+    sent = row.get("sent")    # LiteLLM gói input của embedding thành [{"role": "user", "content": ...}]
+    parts = [sent] if isinstance(sent, str) else sent or []
+    return " ".join(x.get("content", "") if isinstance(x, dict) else str(x) for x in parts)
+
+
+def within(part: str, question: str) -> bool:
+    """Chữ đem embed là câu hỏi, hoặc câu hỏi đã bỏ tiêu đề tài liệu (document_scope): các từ nằm trong câu, đúng thứ tự."""
+    words = iter(question.split())
+    return bool(part.split()) and all(w in words for w in part.split())
+
+
+class CallLog:
+    """Tệp EVAL_CALL_LOG của LiteLLM, nhìn từ máy host. Runner gửi tuần tự, nên phần tệp sinh ra trong lúc một lượt chat
+    đang chạy là lời gọi của đúng lượt đó; lưu chúng vào bản ghi của lượt để đối soát, không phải ghép lại về sau."""
+
+    def __init__(self, path: str, wait: float = 30.0):
+        self.path, self.wait = pathlib.Path(path), wait
+
+    def mark(self) -> int:
+        return self.path.stat().st_size if self.path.exists() else 0
+
+    def since(self, mark: int) -> list[dict]:
+        if not self.path.exists():
+            return []
+        with self.path.open("rb") as fh:
+            fh.seek(mark)
+            data = fh.read()
+        # dòng cuối có thể đang được ghi dở: chỉ đọc các dòng đã kết thúc
+        return [json.loads(x) for x in data[:data.rfind(b"\n") + 1].decode("utf-8").splitlines() if x.strip()]
+
+    def turn(self, mark: int, question: str, expect_suggestion: bool) -> list[dict]:
+        """[embedding câu hỏi, chat, gợi ý nếu có] của lượt vừa xong. Thiếu hoặc thừa lời gọi chat thì dừng."""
+        deadline = time.monotonic() + self.wait
+        while True:
+            rows = self.since(mark)
+            chats = [r for r in rows if call_kind(r) == "chat"]
+            if len(chats) > 1:
+                raise Stop(f"call_log: {len(chats)} lời gọi chat trong một lượt (retry hoặc có lưu lượng khác)")
+            if chats:
+                chat = chats[0]
+                if chat["sent"][-1]["content"] != question:
+                    raise Stop("call_log: lời gọi chat trong lượt này mang câu hỏi khác")
+                embeds = [r for r in rows if call_kind(r) == "embedding" and r["start"] <= chat["start"]
+                          and within(embedded_text(r), question)]
+                suggestions = [r for r in rows if call_kind(r) == "suggestion" and r["start"] >= chat["start"]]
+                if embeds and (suggestions or not expect_suggestion):
+                    return [max(embeds, key=lambda r: r["start"]), chat] + suggestions[:1]
+            if time.monotonic() > deadline:
+                raise Stop("call_log: thiếu lời gọi trong EVAL_CALL_LOG sau khi chờ (mất log prompt)")
+            time.sleep(0.2)
+
+
+def turn_costs(record: dict) -> tuple[float | None, float | None]:
+    """(USD embedding câu hỏi, USD gợi ý) từ lời gọi đã lưu trong bản ghi; None = không đủ dữ liệu, không phải 0."""
+    calls = record.get("calls")
+    if not calls:
+        return None, None
+    by_kind = {call_kind(c): c for c in calls}
+    embed = (by_kind.get("embedding") or {}).get("prompt_tokens")
+    suggestion = by_kind.get("suggestion")
+    if suggestion:
+        tokens = suggestion.get("prompt_tokens")
+        usd = None if not tokens else (tokens * CHAT_IN_USD
+                                       + (suggestion.get("completion_tokens") or 0) * CHAT_OUT_USD)
+    else:
+        refused = (record.get("message") or {}).get("answer_status") == "INSUFFICIENT_EVIDENCE"
+        usd = None if refused and (record.get("post_hits") or record.get("pre_hits")) else 0.0
+    return (embed * EMBED_USD if embed else None), usd
+
+
+def p95(values: list[float]) -> float | None:
+    """p95 nội suy tuyến tính; runner và blind_grading.py dùng chung."""
+    return round(float(np.percentile(values, 95)), 3) if values else None
+
+
 class Guard:
     """Trần lượt chat và trần tiền. Giữ chỗ chi phí xấu nhất TRƯỚC mỗi yêu cầu; lỗi hoặc thiếu usage thì giữ nguyên
     mức trần. Có store thì sổ được lưu cùng cache, chạy tiếp không bị đặt lại về 0."""
@@ -555,6 +638,7 @@ class Guard:
         self.calls, self.usd = saved.get("calls", 0), saved.get("usd", 0.0)
         self.retrievals = saved.get("retrievals", 0)    # retrieval-test của runner, ngoài các lượt chat
         self.verify_usage = False    # bật ở --mode real: thiếu usage hoặc sai giá thì giữ nguyên phần giữ chỗ và dừng
+        self.call_log: CallLog | None = None    # --mode real: lưu lời gọi thực của từng lượt vào bản ghi
 
     def _save(self):
         if self.store:
@@ -601,11 +685,11 @@ def usage_problem(usage: dict) -> str | None:
 
 
 def ask(backend, store: Store, key: str, agent_id: str, question: str, guard: Guard, retry_errors: bool,
-        config: dict) -> dict:
+        config: dict, has_excerpts: bool = True) -> dict:
     """Một lượt chat, không bao giờ gửi lại câu đã gửi (lượt chat không idempotent: trừ credit, gọi LLM)."""
     saved = store.get(key)
     if saved and not (retry_errors and saved.get("error")):
-        if saved.get("error", "").startswith("usage_check"):
+        if saved.get("error", "").startswith(("usage_check", "call_log")):
             raise Stop(saved["error"])
         return saved
     pending = store.get("pending:" + key)
@@ -623,6 +707,7 @@ def ask(backend, store: Store, key: str, agent_id: str, question: str, guard: Gu
     guard.before_chat(ceiling)
     conversation_id = backend.create_conversation(agent_id)
     store.put("pending:" + key, conversation_id)
+    mark = guard.call_log.mark() if guard.call_log else 0
     start = time.perf_counter()
     try:
         message = backend.send(conversation_id, question)
@@ -635,6 +720,15 @@ def ask(backend, store: Store, key: str, agent_id: str, question: str, guard: Gu
             store.put(key, record)
             store.put("pending:" + key, None)
             raise Stop(record["error"])
+        if guard.call_log:
+            try:
+                record["calls"] = guard.call_log.turn(
+                    mark, question, has_excerpts and message.get("answer_status") == "INSUFFICIENT_EVIDENCE")
+            except Stop as exc:    # như usage_check: giữ phần giữ chỗ, lưu lượt đã gửi, dừng
+                record["error"] = str(exc)
+                store.put(key, record)
+                store.put("pending:" + key, None)
+                raise
         guard.settle(ceiling, record["usage"].get("cost_usd"), message.get("answer_status") == "INSUFFICIENT_EVIDENCE",
                      question)
     except (ApiError, urllib.error.URLError, TimeoutError, ConnectionError) as exc:
@@ -785,7 +879,8 @@ def run(manifest: dict, datasets: list[str], codes: list[str], backend, store: S
                             key = "chat:" + digest(ds, q["qid"], q["question"], agent, kb_print, effective, version,
                                                    manifest.get("model"), manifest.get("instructions_sha"),
                                                    [h["text"] for h in post["hits"]])
-                            record |= ask(backend, store, key, agent, q["question"], guard, retry_errors, effective)
+                            record |= ask(backend, store, key, agent, q["question"], guard, retry_errors, effective,
+                                          bool(post["hits"] or pre["hits"]))
                             wrong = (model_problem(manifest, (record.get("message") or {}).get("model_used"))
                                      or context_problem(record.get("message"), post["hits"]))
                             if wrong:    # đánh dấu lỗi để không bị tính điểm và --retry-errors hỏi lại
@@ -844,6 +939,9 @@ def process(record: dict) -> dict:
     if sent and "post_hits" in record:
         row["sources_match"] = int([(s["source_file"], s["chunk_index"]) for s in sent]
                                    == [(h["source_file"], h["chunk_index"]) for h in record["post_hits"]])
+    if "sources_match" in row:    # thứ tự khác nhau không đổi bằng chứng; tập khác nhau thì có
+        row["sources_same_set"] = int(sorted((s["source_file"], s["chunk_index"]) for s in sent)
+                                      == sorted((h["source_file"], h["chunk_index"]) for h in record["post_hits"]))
     row.update(rag_secondary.answer_metrics(q["answerable"], row["refused"], answer, row.get("ctx_recall")))
     if q["answerable"] and q.get("answers"):
         f1, em = e.f1_em(answer, q["answers"])
@@ -855,6 +953,12 @@ def process(record: dict) -> dict:
 def mean(rows, key):
     values = [r[key] for r in rows if r.get(key) is not None]
     return (round(float(np.mean(values)), 6), len(values)) if values else (None, 0)
+
+
+def mean_usd(rows, key):
+    """Như mean nhưng đủ chữ số: embedding một câu hỏi cỡ 0,0000004 USD."""
+    values = [r[key] for r in rows if r.get(key) is not None]
+    return round(float(np.mean(values)), 10) if values else None
 
 
 def summarise(rows: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -873,11 +977,24 @@ def summarise(rows: list[dict]) -> tuple[list[dict], list[dict]]:
             item["false_refusal"] = mean(yes, "refused")[0]
             item["negative_rejection"] = mean(no, "refused")[0]
             item["partial_rate"] = mean(done, "partial")[0]
-            item["cost_usd_per_q"] = mean(done, "cost_usd")[0]
-            times = [r["wall_seconds"] for r in done if r.get("wall_seconds") is not None]
-            item["p95_seconds"] = round(float(np.percentile(times, 95)), 3) if times else None
+            # USD/câu (tasks.md) = mọi lời gọi lúc hỏi. Chat lấy từ usage_logs; embedding câu hỏi và gợi ý lấy từ
+            # call_costs.json (audit_context.py). Thiếu một phần của một câu thì KHÔNG ghi tổng.
+            item["cost_chat_usd_per_q"] = mean_usd(done, "cost_usd")
+            item["suggestion_calls"] = sum(r.get("refused", 0) for r in done)
+            for key in ("cost_embed_usd", "cost_suggestion_usd"):
+                complete = done and all(r.get(key) is not None for r in done)
+                item[key + "_per_q"] = mean_usd(done, key) if complete else None
+            parts = [item[k] for k in ("cost_chat_usd_per_q", "cost_embed_usd_per_q", "cost_suggestion_usd_per_q")]
+            item["cost_usd_per_q"] = None if None in parts else round(sum(parts), 10)
+            # Khi thiếu ở vài lượt: trung bình trên các lượt đủ dữ liệu, luôn đi kèm số lượt, không thay cột trên.
+            complete = [r["cost_usd"] + r["cost_embed_usd"] + r["cost_suggestion_usd"] for r in done
+                        if None not in (r.get("cost_usd"), r.get("cost_embed_usd"), r.get("cost_suggestion_usd"))]
+            item["cost_complete_n"] = len(complete)
+            item["cost_usd_per_q_complete"] = round(float(np.mean(complete)), 10) if complete else None
+            item["p95_seconds"] = p95([r["wall_seconds"] for r in done if r.get("wall_seconds") is not None])
             item["context_unverified"] = sum(r.get("context_unverified", 0) for r in done)
             item["sources_mismatch"] = sum(r.get("sources_match") == 0 for r in done)
+            item["sources_set_mismatch"] = sum(r.get("sources_same_set") == 0 for r in done)
             item["unlocated_chunks"] = sum(r.get("post_unlocated", 0) for r in done)
             summary.append(item)
         family = []
@@ -917,14 +1034,32 @@ def markdown(summary: list[dict], mode: str) -> str:
             cells = ["chưa đo" if not s or not key or s[key] is None else fmt[kind](s[key])
                      for _, key, kind in COLUMNS]
             lines.append(f"| {code} | " + " | ".join(cells) + f" | {s['errors'] if s else '-'} |")
-        lines += ["", "- Context Recall/Precision tính trên đoạn thực sự vào prompt (sau cổng). USD/câu là "
-                  "usage_logs của câu trả lời, chưa gồm embedding, gợi ý khi từ chối và rewrite.", ""]
+        lines += ["", "- Context Recall/Precision tính trên đoạn của retrieval-test sau cổng (kiểm với đoạn thực sự "
+                  "vào prompt bằng audit_context.py). USD/câu gồm chat, embedding câu hỏi và gợi ý khi từ chối; "
+                  "'chưa đo' khi thiếu một phần (xem cost_chat_usd_per_q trong summary.csv). Không gồm retrieval-test "
+                  "của đánh giá.", ""]
     return "\n".join(lines) + "\n"
+
+
+def cost_row(record: dict, row: dict, costs: dict) -> dict:
+    """Thêm cost_embed_usd, cost_suggestion_usd: từ lời gọi đã lưu trong bản ghi, lượt cũ lấy từ call_costs.json."""
+    embed, suggestion = turn_costs(record)
+    old = costs.get(f"{row['dataset']}|{row['config']}|{row['qid']}", {})
+    row["cost_embed_usd"] = old.get("embed") if embed is None else embed
+    row["cost_suggestion_usd"] = old.get("suggestion") if suggestion is None else suggestion
+    return row
+
+
+def read_costs(folder: pathlib.Path) -> dict:
+    file = folder / "call_costs.json"
+    return json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
 
 
 def write_outputs(out: pathlib.Path, mode: str, info: dict) -> None:
     with (out / "raw.jsonl").open(encoding="utf-8") as fh:
-        rows = [process(json.loads(line)) for line in fh]
+        records = [json.loads(line) for line in fh]
+    costs = read_costs(out)
+    rows = [cost_row(r, process(r), costs) for r in records]
     if not rows:
         return
     summary, tests = summarise(rows)
@@ -1009,6 +1144,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--retry-errors", action="store_true", help="gửi lại các câu đã lỗi (có thể tốn thêm tiền)")
     ap.add_argument("--provider", choices=["openai", "fake"],
                     help="bắt buộc ở --mode real: nhà cung cấp mà LiteLLM của backend đang trỏ tới")
+    ap.add_argument("--call-log", help="bắt buộc ở --mode real: tệp EVAL_CALL_LOG của LiteLLM, đường dẫn trên máy host")
     ap.add_argument("--usage-db", help="tên container postgres để đọc token và chi phí, vd. conduit-postgres")
     ap.add_argument("--store", default=str(e.HERE / "cache" / "product-eval.sqlite"))
     ap.add_argument("--out")
@@ -1041,6 +1177,8 @@ def main(argv: list[str] | None = None) -> None:
         check_limits(ap, args)
         if not args.provider or not args.usage_db:
             ap.error("--mode real cần --provider và --usage-db (kiểm token và chi phí từng lượt)")
+        if not args.call_log:
+            ap.error("--mode real cần --call-log (đối soát từng lượt với lời gọi thực)")
         backend = HttpBackend(manifest.get("api", DEFAULT_API), args.usage_db)
         store = Store(args.store, args.refresh)
         try:
@@ -1053,6 +1191,7 @@ def main(argv: list[str] | None = None) -> None:
     guard = Guard(10 ** 9 if args.max_calls is None else args.max_calls,
                   float("inf") if args.max_usd is None else args.max_usd, store)
     guard.verify_usage = args.mode == "real"
+    guard.call_log = CallLog(args.call_log) if args.mode == "real" else None
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out = pathlib.Path(args.out) if args.out else e.HERE / "results" / f"rag-product-{args.mode}-{stamp}"
     if (out / "raw.jsonl").exists() and args.mode == "real":

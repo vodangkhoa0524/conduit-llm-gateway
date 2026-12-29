@@ -5,7 +5,10 @@ tổng hợp theo cấu hình.
 
 | Tệp | Nội dung |
 |---|---|
-| `<bộ>/summary.csv`, `secondary.csv` | Số tổng hợp. `cost_usd_per_q` ở đây chỉ gồm lời gọi chat (usage_logs) |
+| `<bộ>/summary.csv`, `secondary.csv` | Số tổng hợp. `cost_usd_per_q` = chat + embedding câu hỏi + gợi ý, để trống khi thiếu token gợi ý; chat riêng ở `cost_chat_usd_per_q` |
+| `costs_by_dataset.json` | Chi phí lúc hỏi theo bộ (chính xác), retrieval-test của đánh giá để riêng |
+| `context_audit_summary.json` | `audit_context.py`: mức xác minh và khớp ngữ cảnh theo cấu hình (45/45 gián tiếp, khớp), Context Recall của retrieval-test và ngữ cảnh thực, khoảng cách lúc chat so với log |
+| `reuse_check.json` | `check_reuse.py`: 45/45 lượt còn lấy được từ cache |
 | `<bộ>/repro.json` | qid, cấu hình thực chạy, dấu vân tay kho |
 | `<bộ>/run_info.json` | Phiên bản mã, SHA-256 mẫu, sổ cộng dồn |
 | `usage_by_kind.json` | Yêu cầu, token, USD theo loại lời gọi (log LiteLLM) |

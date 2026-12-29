@@ -536,3 +536,24 @@ Claude đã đọc các câu sai (không mù, **không thay chấm mù**). Ghi c
 
 **Dự toán 495 lượt còn lại:** trung bình thực đo 0,00063 USD/lượt, khoảng 0,31 USD (tổng cả 540 khoảng 0,34). Sổ giữ chỗ dư hơn thực tế (0,0446 cho 45 lượt), nên đề xuất trần cộng dồn 0,60 USD, `--max-calls 540`. Tái sử dụng 45 lượt cần giữ nguyên mã truy hồi, DB `k3parity` (container `conduit-evaltmp-pg`) và `cache/dev-e2e-real-20261229.sqlite`. Chưa được duyệt.
 
+### Audit offline sau smoke (29/12, 0 USD)
+
+**1. Ngữ cảnh thực sự vào LLM.** 45 lượt cũ, mức xác minh **gián tiếp**: dựng lại prompt từ khung của `ReferenceContext.java` và các đoạn, đếm token bằng tokenizer của gpt-4o-mini, khớp `token_input` chính xác ở **45/45** (29 lượt có `rag_sources` dùng để kiểm cách dựng, 14 lượt từ chối, 2 lượt cổng chặn). Số đoạn trong log backend khớp 45/45. Khớp token không phải chứng minh từng ký tự.
+Lượt mới có bằng chứng **trực tiếp**: `litellm_usage_log.py` ghi prompt đã gửi vào tệp `EVAL_CALL_LOG` (chỉ ở `cache/`), runner giữ đúng lời gọi của từng lượt trong bản ghi, `audit_context.py` so từng ký tự; lượt không đối soát được thì liệt kê và thoát lỗi. Không sửa mã sản phẩm, retrieval hay prompt; buyer không thấy gì thêm.
+
+**2. `sources_mismatch` ở dev-252.** Cùng tập đoạn, khác thứ tự (29/29 lượt có nguồn đều cùng tập). Ở hai lượt lệch, toàn bộ khoảng cách đổi (20/20 và 40/40, tối đa 0,0012) còn R3 giống hệt; kho không đổi nên vector câu hỏi của lần gọi đó khác đi. Hai lượt retrieval-test độc lập cùng câu cũng chỉ giống hệt 7/14 cặp (lệch tối đa 0,0001); giữa chat và retrieval-test lệch tối đa 0,0016. Nguyên nhân hợp lý nhất: endpoint embedding trả vector hơi khác cho cùng đầu vào. Chưa chứng minh được đầu vào giống từng byte ở các lượt cũ. Đoạn sát ranh ngân sách có thể đổi tập ở đợt lớn: nay có cột `sources_set_mismatch`.
+
+**3. USD/câu.** `summary.csv` nay gồm chat + embedding câu hỏi + gợi ý, để trống khi thiếu một phần. Token embedding từng lượt lấy từ log backend (tổng 3.018, đúng bằng LiteLLM đo). Token gợi ý theo từng lời gọi đã mất cùng container, nên 6/9 cấu hình smoke để trống. Theo bộ (chính xác): Qasper 0,000482, ConditionalQA 0,000577, MLQA 0,000829 USD/câu; retrieval-test của đánh giá 0,00003 USD, không tính vào. `document_scope` bỏ tiêu đề khỏi câu hỏi trước khi embed.
+
+**4. Chấm mù.** `blind_grading.py export/score/kappa`: phiếu bước 1 (câu trả lời) và bước 2 (ngữ cảnh) tách nhau, không tên cấu hình; điểm báo cả đủ mẫu và loại 15 câu smoke đã xem. Còn lộ: câu từ chối cố định khi cổng chặn, và độ dài ngữ cảnh ở bước 2 cho biết 10k/40.
+
+**5. Tái sử dụng.** `check_reuse.py`: 45/45 lượt còn lấy được từ cache, `code_version` không đổi. 2 retrieval-test sẽ gọi lại (câu bị cổng chặn). Cần giữ: container `conduit-evaltmp-pg`, `cache/dev-e2e-real-20261229.sqlite` (bản sao ở `cache/dev-e2e-smoke-20261229/`).
+
+**Khi chạy 495 lượt:** container LiteLLM thêm `-e EVAL_CALL_LOG=/eval-out/calls.jsonl -v <cache/lần chạy>:/eval-out` (preflight bắt buộc); lưu log backend và `docker logs` trước khi gỡ container; kiểm bằng `audit_context.py --calls` (45 lượt cũ giữ bản audit smoke). Dự toán thực khoảng 0,31 USD (540 lượt khoảng 0,34). Sổ giữ chỗ dư hơn thực (khoảng 0,54 cho 540), nên đề xuất trần cộng dồn **0,75 USD** thay cho 0,60, `--max-calls 540`. Chưa được duyệt.
+
+**6. Sửa sau Codex và kiểm lại offline (29/12).** Hùng đã duyệt chạy 495 lượt còn lại, trần cộng dồn 0,75 USD, `--max-calls 540`.
+- Đối soát theo cửa sổ của từng lượt thay cho ghép theo độ trùng; phân biệt `exact`, `order_only`, `different_set`, `different_text`, `unmatched`; phiếu bằng chứng dùng ngữ cảnh thực, lượt chưa xác minh để riêng.
+- `blind_grading.py` tính USD/câu và p95 giống runner, so chi phí trên cùng tập câu đủ dữ liệu, kiểm ID thiếu/trùng/thừa và đủ mẫu; phiếu hỏng giữa ô nhiều dòng báo đúng ID thay vì văng lỗi.
+- Experiments 180 test đạt (1 bỏ qua). Mô hình giả: 60 câu ConditionalQA + 24 câu Qasper xen cache, prompt trùng, đổi toàn bộ tập đoạn (phát hiện đủ 15/15), Qasper đủ 180 lượt (165 trực tiếp khớp, 15 bản ghi mock cũ `unmatched` đúng như dự kiến), `export` và `score` chạy trọn.
+- 45 lượt thật audit lại: 45/45 gián tiếp, khớp; vẫn tái sử dụng được.
+- Trong mock, Docker Desktop vài lần không nối được `host.docker.internal`. Khi một lời gọi chat quá 45 s, dòng log ghi muộn rơi vào lượt sau và runner dừng (`2 lời gọi chat trong một lượt`). Đây là hành vi chủ đích: đợt thật gặp thì dừng và đối soát tay.

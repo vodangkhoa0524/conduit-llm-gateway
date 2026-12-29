@@ -72,6 +72,14 @@ Theo từng bộ:
 
 Lý do: Answer Recall đếm token trùng với đáp án chuẩn nên câu diễn đạt khác bị tính thiếu, câu dài được lợi (trên dev luật, Context Recall +18,0 điểm mà Answer Recall chỉ +1,5). Để chọn cấu hình trên DEV cần biết câu trả lời có đúng không. Negative Rejection nới 1 câu vì với 12 câu, 1 câu đã là 8,3 điểm và không phân biệt được với nhiễu khi sinh câu trả lời.
 
+## 7c. Bổ sung đăng ký 29/12, sau smoke, trước 495 lượt còn lại
+
+Không đổi chỉ số chính, chốt câu âm, thứ tự chọn R5.
+
+- **USD/câu khi chọn R5** = chat + embedding câu hỏi + gợi ý, như `eval_rag_product.py`. Thiếu một phần thì câu đó không có chi phí, không tính là 0. Các cấu hình đang hòa được so trên **cùng tập câu** có đủ chi phí ở mọi cấu hình đó, ghi n. Tập chung dưới 80% số câu (dưới 48/60) thì ghi **chưa phân xử được bằng chi phí**. Lý do có thể thiếu: token gợi ý của lượt từ chối trong 45 lượt smoke không còn.
+- **p95:** nội suy tuyến tính trên thời gian đầu-cuối của các lượt không lỗi, như runner.
+- **Context Recall** giữ định nghĩa đã đăng ký (đoạn thực sự vào prompt). 495 lượt mới đối chiếu trực tiếp với prompt đã gửi; 45 lượt smoke chỉ xác minh gián tiếp bằng số token. Lượt nào prompt khác retrieval-test thì báo cả hai số; bước 2 chấm mù dùng đoạn trong prompt. Lượt không xác minh được thì tách riêng, không xếp vào nhóm đủ hay thiếu bằng chứng.
+
 ## 8. Kết luận nút thắt
 
 Nhóm lỗi nhiều nhất ở cấu hình được chọn: nhóm 2-3 là truy hồi, nhóm 4-5 là sinh câu trả lời. Hai phía chênh không quá 3 câu thì ghi **chưa phân định**.

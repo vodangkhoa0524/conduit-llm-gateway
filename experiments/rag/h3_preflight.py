@@ -18,6 +18,7 @@ import subprocess
 import sys
 import urllib.parse
 import urllib.request
+import uuid
 
 import eval_rag_product as p
 
@@ -92,6 +93,8 @@ def eval_litellm_problems(inspect: dict, config: str, callback: str, provider: s
         out.append("litellm_usage_log.py khác bản trong repo")
     if env.get("DEFAULT_MAX_RETRIES") != "0":
         out.append("thiếu DEFAULT_MAX_RETRIES=0")
+    if not env.get("EVAL_CALL_LOG"):    # không có thì mất bằng chứng trực tiếp về ngữ cảnh và chi phí từng câu
+        out.append("thiếu EVAL_CALL_LOG")
     forbidden = ["DATABASE_URL", "STORE_MODEL_IN_DB", "CONFIG_FILE_PATH"]
     if provider == "openai":
         forbidden += ["OPENAI_API_BASE", "OPENAI_BASE_URL"]
@@ -106,7 +109,26 @@ def eval_litellm_problems(inspect: dict, config: str, callback: str, provider: s
     return out
 
 
-def check_eval_litellm(name: str, provider: str, proxy: str) -> tuple:
+def check_call_log(container_path: str, host_path: str, touch, cache: pathlib.Path | None = None) -> list[str]:
+    """Container có thật sự ghi ra đúng thư mục cache trên máy không: tạo tệp thử trong thư mục của EVAL_CALL_LOG
+    (touch(đường dẫn trong container)) rồi tìm nó cạnh --call-log. Thư mục phải nằm dưới experiments/rag/cache
+    (gitignored, vì tệp chứa prompt)."""
+    cache = (cache or p.e.HERE / "cache").resolve()
+    host = pathlib.Path(host_path).resolve()
+    if pathlib.PurePosixPath(container_path).name != host.name:
+        return ["tên tệp --call-log khác EVAL_CALL_LOG"]
+    if cache not in host.parents:
+        return ["--call-log phải nằm dưới experiments/rag/cache"]
+    probe = f".probe-{uuid.uuid4().hex}"
+    touch(str(pathlib.PurePosixPath(container_path).parent / probe))
+    found = host.parent / probe
+    if not found.exists():
+        return ["container không ghi ra được thư mục của --call-log trên máy"]
+    found.unlink()
+    return []
+
+
+def check_eval_litellm(name: str, provider: str, proxy: str, call_log: str | None) -> tuple:
     def docker(*args: str) -> str:
         done = subprocess.run(["docker", *args], capture_output=True, timeout=60)
         if done.returncode:
@@ -114,9 +136,15 @@ def check_eval_litellm(name: str, provider: str, proxy: str) -> tuple:
         return done.stdout.decode("utf-8")
 
     try:
+        inspect = json.loads(docker("inspect", name))[0]
         problems = eval_litellm_problems(
-            json.loads(docker("inspect", name))[0], docker("exec", name, "cat", "/app/config.yaml"),
+            inspect, docker("exec", name, "cat", "/app/config.yaml"),
             docker("exec", name, "cat", "/app/litellm_usage_log.py"), provider, urllib.parse.urlparse(proxy).port)
+        target = dict(item.split("=", 1) for item in inspect["Config"]["Env"]).get("EVAL_CALL_LOG")
+        if not call_log:
+            problems.append("cần --call-log (đường dẫn trên máy của EVAL_CALL_LOG)")
+        elif target:    # sh -c để đường dẫn trong container không bị shell của máy đổi
+            problems += check_call_log(target, call_log, lambda path: docker("exec", name, "touch", path))
     except (p.Stop, OSError, KeyError, ValueError, subprocess.TimeoutExpired) as exc:
         problems = [str(exc)[:200]]
     return (FAIL if problems else OK, f"LiteLLM đánh giá ({name}, {provider})",
@@ -192,6 +220,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--litellm-container", help="kiểm container LiteLLM của đánh giá (litellm-eval-once.yaml) thay vì "
                     "cấu hình LiteLLM mặc định; chỉ đọc bằng docker inspect/exec, không gọi nhà cung cấp")
     ap.add_argument("--provider", choices=["openai", "fake"], default="openai")
+    ap.add_argument("--call-log", help="đường dẫn trên máy của tệp EVAL_CALL_LOG (kèm --litellm-container)")
     args = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     manifest = json.loads(pathlib.Path(args.manifest).read_text(encoding="utf-8"))
@@ -201,7 +230,7 @@ def main(argv: list[str] | None = None) -> None:
                             bool(args.litellm_container))
     if args.litellm_container:
         proxy = os.environ.get("LITELLM_BASE_URL", "http://localhost:4000/v1")
-        results.append(check_eval_litellm(args.litellm_container, args.provider, proxy))
+        results.append(check_eval_litellm(args.litellm_container, args.provider, proxy, args.call_log))
     if args.live:
         backend = p.HttpBackend(manifest.get("api", p.DEFAULT_API))
         results += live_checks(manifest, datasets, args.configs, backend)
