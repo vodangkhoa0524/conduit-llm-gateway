@@ -45,7 +45,7 @@ Các kết quả cũ trong [review-rag.md](review-rag.md) chỉ dùng để đ�
 - R0-R4 dùng cùng câu hỏi, mô hình, prompt, tham số sinh, overlap 0, ngân sách 5.000 ký tự nội dung gốc, tối đa 20 đoạn. R0 và R1 khác cả cách cắt lẫn cỡ đoạn. Muốn tách hai ảnh hưởng thì so cùng cỡ trên dev.
 - Trên dev, đo truy hồi thuần trước khi bật gate, rewrite hoặc các bước gọi LLM. Thử thêm nhánh R2 chỉ thêm tiêu đề vào BM25 để tận dụng cache. Dùng cùng độ sâu ứng viên và hằng số RRF giữa script và backend, ghi giá trị thực tế.
 - Khi đo đầu-cuối, R0-R4 giữ cùng pipeline mặc định, gồm `gate_only=true` và ngưỡng cosine 0,67. Ghi cả truy hồi trước và sau gate. Không dùng điểm RRF thay khoảng cách cosine. R1 phải chạy lại trên câu mới. Nhánh structure-500 cũ của TASK-83 chưa bật gate.
-- R5 chọn trên dev từng bộ. Bắt đầu từ cấu hình có Context Recall tốt nhất, thử thay từng bước một như `detect_language`, `filter_relevance`, `rewrite_query`. Khi tắt filter, tắt cả `web_search` theo luật backend. Chỉ giữ thay đổi tăng Answer Recall mà không giảm Negative Rejection so với R1 trên mẫu dev đã chốt. Nếu hòa, ưu tiên chi phí thấp rồi p95 thấp. Nếu không đạt, giữ R1. Nếu trùng hàng khác, ghi rõ và dùng lại kết quả.
+- R5 chọn trên dev từng bộ theo mục 7 của [dev-e2e-dang-ky.md](dev-e2e-dang-ky.md) (sửa ngày 29/12, trước khi có câu trả lời thật): tiêu chí là Answer Correctness do người chấm mù, chốt an toàn là số câu âm bị từ chối không ít hơn R1 quá 1 trên 12, hòa thì ưu tiên chi phí thấp rồi p95 thấp, không đạt thì giữ R1. Ứng viên vòng đầu là ba cấu hình của bản đăng ký. Thử thêm từng bước (`detect_language`, `filter_relevance`, `rewrite_query`; tắt filter thì tắt cả `web_search` theo luật backend) chỉ sau khi đăng ký bổ sung. Trên TEST, kiểm định chính R5 so với R1 vẫn là Answer Recall như đăng ký ban đầu. Nếu trùng hàng khác, ghi rõ và dùng lại kết quả.
 - Mục tiêu là đủ R0-R5 ở từng bảng. Nếu dự toán vượt trần, giảm số câu đồng đều giữa các cấu hình trong từng bộ trước khi khóa test. Nếu vẫn vượt, giữ R0, R1, R5 cho đầu-cuối và ghi rõ hàng chỉ đo truy hồi. Không điền 0 vào ô chưa đo.
 
 ### Mẫu dùng riêng cho từng bảng chính
@@ -86,6 +86,11 @@ Các kết quả cũ trong [review-rag.md](review-rag.md) chỉ dùng để đ�
   - *24/12: runner, phân tích phụ, module chấm, preflight đã xong và test offline; **chưa chạy câu nào qua backend thật** ([checklist](h3-integration-checklist.md)).*
 - [ ] **H3 - P1, sau K3.** Khóa R5 và cỡ mẫu từng bộ, chạy ba bảng, xuất CSV từng câu, bảng Markdown và hướng dẫn chọn cấu hình. Ghi rõ kết quả chưa đo nếu có.
 - [ ] **H4 - P2, hoãn.** Chỉ thử rerank nếu nhiều bằng chứng có trong top 30 bị mất sau khi chọn 5.000 ký tự. Khi làm cần lấy ứng viên trước, rerank rồi mới cắt ngân sách. Cập nhật cả danh sách bước backend, luật thứ tự và editor.
+
+- [x] **P0.4a (28/12).** Automatic (R1 cố định) và Custom dùng chung pipeline ([thiết kế](automatic-rag-architecture.md)).
+- [x] **P0.5 (28-29/12).** Chẩn đoán truy hồi dev ([kết quả](retrieval-diagnostics.md)). [Kết luận](retrieval-optimization.md). *Xong cả ba bộ dev và tính năng khoanh tài liệu (mặc định tắt). Chi phí 0,000581 USD.*
+- [ ] **P0.4b, chưa làm.** Đề xuất: đổi mặc định Automatic từ R1 sang R4 sau khi H3 xác nhận; chưa tự chọn theo tài liệu ([đề xuất](retrieval-optimization.md#9-đề-xuất-cho-p04b-chưa-triển-khai)).
+- [ ] **Backlog, chưa làm.** Creator quyết định có cho người mua chọn tài liệu trong chat không, mặc định tắt. Kèm công tắc ẩn tên tệp thật, vì `rag_sources` đang trả tên tệp cho người mua.
 
 ### Khoa - dữ liệu, truy hồi và sản phẩm
 

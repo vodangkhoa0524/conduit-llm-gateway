@@ -436,3 +436,79 @@ Không kiểm được: sổ `cache/h2-ledger.json` và cache sqlite chỉ có t
 
 - H2: **đạt.** Số liệu tái lập được từ dữ liệu từng câu và kết luận đúng theo luật đã đăng ký. Cần sửa một nhận định về ý nghĩa thống kê.
 - H3: runner, preflight và chấm đã dựng kỹ, kiểm tĩnh đạt. **Chưa chạy được R3/R4** cho tới khi sửa lỗi 1. Nên sửa luôn lỗi 2 trước lượt chạy đầu.
+
+## 28-29/12 - P0.4a và P0.5 (Claude làm, chưa commit)
+
+| Việc | Kết quả | File | Khoa cần làm |
+|---|---|---|---|
+| P0.4a Automatic/Custom | Agent mới có sẵn cấu hình R1; agent cũ giữ nguyên | [automatic-rag-architecture.md](automatic-rag-architecture.md) | Kiểm số migration V18 có trùng nhánh R5 không |
+| Review structured retrieval | Sửa 2 lỗi, chạy được trên pgvector thật | [structured-retrieval.md](structured-retrieval.md) | Đối chiếu với R5 khi push |
+| P0.5A sửa công cụ đo | Sửa 6 lỗi kiểm toán: E3 không bỏ câu, runner trả lại đúng Automatic/Custom, cache nhận ra mã truy hồi đã đổi, lỗi truy hồi dừng lượt đo, bỏ nhãn CHUNK_BOUNDARY, `prepare_k1.py` ghim danh sách câu. Cache cũ giữ nguyên | `experiments/rag/` | Xem `--replay-version` nếu cần đọc lại K3 |
+| P0.5B-F tối ưu truy hồi | Qasper: 0,516 lên 0,707 trước cổng, 0,618 sau cổng, khi khoanh trong bài được nêu tên. Giữ cổng 0,67 | [retrieval-optimization.md](retrieval-optimization.md) | Phản biện luật nhận diện tài liệu |
+| Tính năng `document_scope` | Bật/tắt trong pipeline, mặc định tắt; ô chọn tài liệu ở màn hình thử truy hồi | [DocumentScope.java](../../../backend-gateway/src/main/java/com/conduit/backendgateway/rag/DocumentScope.java) | Thử trên kho luật khi push R5 |
+
+- Kiểm thử 29/12: backend 365 test trên Postgres tạm, experiments 149 (1 bỏ qua), ai-service 205 (1 bỏ qua, chạy 28/12, mã không đổi), build frontend đạt, `e2e_test.sh` 124/124 với nhà cung cấp mô hình giả. Đã bấm thử Document Scope trên Edge.
+- Reranker chạy thử trên máy: bge-reranker-v2-m3 +8,5 điểm ở MLQA (thăm dò), không giúp Qasper. Chưa đưa vào sản phẩm.
+- API trả phí: 7 yêu cầu embedding cho 814 câu hỏi dev, 29.040 token, 0,000581 USD. Không có lượt sinh văn bản.
+- **C2 (29/12):** phần lợi ở Qasper đến từ việc bỏ tên bài khỏi câu đem đi embedding, +22,5 điểm. Giới hạn trong bài một mình không thêm gì khi đã có metadata.
+- **LiteLLM retry ẩn:** cấu hình hiện tại gửi yêu cầu embedding lỗi 429 tới 9 lần, lỗi 500 tới 3 lần, dù đặt `num_retries: 0`. Đợt embedding dùng `experiments/rag/litellm-embed-once.yaml`, đã đo là gửi đúng 1 lần. Cần làm tương tự cho H3.
+- Sửa luật nhận diện khi câu nhắc hai tài liệu có tên lồng nhau; ô chọn tài liệu phân biệt được tệp trùng tên.
+- `prepare_k1.py` đã ghim danh sách câu đã dùng, từ chối ghi đè tập cũ và kiểm SHA-256. Chưa chạy lại script này.
+- Hùng quyết 29/12: người mua chọn tài liệu trong chat do creator bật, mặc định tắt. Đã ghi backlog, chưa làm.
+- **Cần bàn:** luật đổi mặc định R1 sang R4 ở [mục 9](retrieval-optimization.md) phải khóa trước khi chạy H3.
+
+## 29/12 - Đánh giá đầu-cuối trên dev: chuẩn bị (Claude làm, chưa commit)
+
+### Review bundle vòng 2 của Khoa (`dangkhoa-k4-vong2`, 8 commit, chưa push): KHÔNG merge, không cherry-pick
+
+Đối chiếu `cache/khoa-20261228/r5-luat/code/` với nhánh `rag/structured-retrieval`. Bundle tách từ `0c1ac53`.
+
+| Phần | Kết luận |
+|---|---|
+| `eval_rag_product.py` | Không lấy nguyên file: bản của Khoa cũ hơn, sẽ mất `get_state` (trả đúng Automatic/Custom), `--replay-version`, `--refresh`, `gate_contradiction` |
+| `context_problem()` (`no_context_sent`) | Nhánh này đã có. Khác nhau: bản Khoa xét `rag_sources` rỗng, bản này xét `answer_status` null nên kiểm được cả lượt đọc lại qua GET |
+| `k3_index.py` mã `R1w/R2w/R4w/RL2w` | Là 10.000 ký tự / **20** đoạn. Mã mới ở nhánh này (`R3L/R4L/R3SL`) là 10.000 / **40**, đặt tên khác để không lẫn. Khi merge sẽ xung đột ở `rag_config()` |
+| `prepare_k4.py` (sửa LDD-003, 6 câu âm dev), `k4_rescore.py`, test, đăng ký vòng 2, log, kết quả luật | Nhận khi Khoa push, nhóm merge |
+| Lỗi "fail-open" của `RagPipeline` (Khoa nêu ở mục cần bàn) | Đã sửa ở nhánh này (mục dưới) |
+
+**Khoa cần làm:** push `dangkhoa`, rồi hai người cùng merge `k3_index.py`, `eval_rag_product.py`, `k3_retrieval_dev.py`.
+
+### Kết quả phần 0 USD (không gọi API trả phí, không đụng TEST, chưa commit)
+
+| Việc | Kết quả | File |
+|---|---|---|
+| Sửa 3 lỗi truy hồi | Định danh đoạn theo `knowledge_base_id + chunk_index`; truy hồi lỗi thì báo lỗi, không gọi LLM, không trừ credit; giữ thứ hạng khi gộp đính kèm. Ở 5.000/20, mã HEAD và mã mới cho danh sách đoạn **giống hệt 4.571/4.571 lượt** (cùng DB, cùng vector) | `rag/ChunkIdentity.java`, `RagPipeline.java`, `ChatService.java`, `RetrievalRegressionTest.java` |
+| Ngân sách 10.000/40 (**thăm dò**) | Context Recall trước cổng: Qasper `document_scope` 0,707 -> 0,854 (sau cổng 0,618 -> 0,757), ConditionalQA R3 0,926 -> 0,974, MLQA R4 0,805 -> 0,863. Precision giảm 0,110 -> 0,069; 0,127 -> 0,067; 0,063 -> 0,033. Khớp phép đo độc lập của Codex; backend thật trùng offline 100% câu | `results/retrieval-budget-20261229/` |
+| Parity K3 trên backend thật | 15 cấu hình, 6.264 lượt, không lượt rỗng. 4 câu lệch recall so với K3, cả 4 khớp cosine chính xác. Danh sách đoạn lệch K3 chủ yếu do khoảng trắng: K3 embed chữ đã chuẩn hóa qua ai-service, phép đo này embed chữ gốc (lệch 80-96% ở câu có khoảng trắng thừa, 8-13% ở câu thường) | `check_k3_sql.py`, `results/k3-parity-sql-20261229/` |
+| Truy vấn vector chậm | Xem mục dưới | `KnowledgeBaseRepository.java` |
+| Mẫu DEV và đăng ký trước | 48 + 12 câu mỗi bộ, SHA-256 đã khóa | `dev_e2e_sample.json`, `dev-e2e-dang-ky.md` |
+| Chặn chi phí runner | Giữ chỗ trước mỗi yêu cầu, sổ lưu bền, `--sample` | `eval_rag_product.py` |
+| Tiêm lỗi 429/500/timeout | 9/9: mỗi loại lời gọi tới nhà cung cấp đúng 1 lần | `check_eval_calls.py`, `fake_provider.py`, `litellm-eval-once.yaml` |
+| 45 lượt đầu-cuối, nhà cung cấp giả | 45/45 không lỗi, truy hồi khớp offline 36/36, chạy lại không gửi thêm lượt chat (xem sửa bên dưới) | `dev_e2e_setup.py` |
+| Test | backend 378, experiments 155 (1 bỏ qua), ai-service 205 (1 bỏ qua), `e2e_test.sh` 124/124, `e2e_workflow_test.sh` 43/43 | |
+
+**Truy vấn vector chậm (lỗi có sẵn từ trước).** pgjdbc dùng câu lệnh chuẩn bị sẵn; khi PostgreSQL chuyển sang generic plan, `CAST(:q AS vector)` bị tính lại trên từng dòng. `EXPLAIN ANALYZE` cùng kế hoạch quét, agent 28.013 đoạn: 2.503 ms -> 125 ms khi viết `(SELECT CAST(...))`, cùng 20 đoạn. Chỉ đổi 7 truy vấn đọc `kb_chunks`; không đổi cấu hình kết nối, `plan_cache_mode=auto`, `ef_search=400`; HNSW vẫn dùng được.
+
+| Retrieval-test qua backend (100 lượt tuần tự sau 80 lượt khởi động) | p50 trước -> sau | p95 trước -> sau |
+|---|---|---|
+| Qasper R3 (28.013 đoạn) | 3.385 -> 184 ms | 3.613 -> 200 ms |
+| ConditionalQA R3 (5.257) | 57 -> 56 ms | 674 -> 68 ms |
+| MLQA R4 (5.546) | 89 -> 96 ms | 106 -> 117 ms |
+
+Số latency K3/H3 đo trước 29/12 bị ảnh hưởng bởi lỗi này, không dùng để so p95 với lượt đo sau.
+
+**LiteLLM gửi lại embedding dù `max_retries: 0`** (v1.83.14 viết `max_retries or DEFAULT_MAX_RETRIES`): container đánh giá phải đặt `DEFAULT_MAX_RETRIES=0`. Ghi chú ở `litellm-embed-once.yaml` cũng đã sửa.
+
+### Sửa trước smoke test thật (29/12, sau khi Codex audit; 0 USD)
+
+| Việc | Kết quả |
+|---|---|
+| Trần chi phí | `--max-calls 0` từng thành 1 tỷ, `--max-usd 0` thành vô hạn. Real mode nay chặn 0, số âm, NaN, infinity ở CLI (`eval_rag_product.py`, `k3_retrieval_dev.py`), có test |
+| Cache giả và thật | Bắt buộc `--provider openai` hoặc `fake`, mỗi kho SQLite đóng dấu một nhà cung cấp; kho có dữ liệu mà không có dấu chỉ được đọc lại. Ba bộ dùng chung một kho và một sổ nên trần 0,10 USD là trần tổng |
+| Kiểm chi phí từng lượt | Thiếu token hoặc `cost_upstream` không khớp giá gpt-4o-mini (kể cả bằng 0): giữ nguyên mức giữ chỗ và dừng |
+| Chi phí theo loại | LiteLLM ghi loại lời gọi, token, trạng thái (không ghi prompt, khóa): `litellm_usage_log.py`, tổng hợp bằng `usage_report.py` |
+| Preflight | `h3_preflight.py --litellm-container` so cấu hình đang chạy với `litellm-eval-once.yaml`, kiểm `DEFAULT_MAX_RETRIES=0` |
+| Chạy lại | **Sửa nhận định ở trên:** chạy lại không gửi lượt chat nào, nhưng Qasper vẫn gửi 2 retrieval-test (2 câu bị cổng chặn hết, danh sách rỗng không được lưu vào cache). Giữ hành vi này: mỗi lần chạy lại tốn thêm 2 embedding, dưới 0,000002 USD, có tính vào sổ |
+| Quy tắc chọn R5 | Thống nhất giữa `tasks.md` và `dev-e2e-dang-ky.md` (mục 7b), sửa trước khi có câu trả lời thật |
+| Bằng chứng mock | 9/9 ca tiêm lỗi và 45/45 lượt (92 embedding = 45 lượt chat + 47 retrieval-test; 45 chat): `experiments/rag/results/dev-e2e-mock-20261229/` |
+

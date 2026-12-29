@@ -1,5 +1,7 @@
 # H3 - Checklist tích hợp, giao diện với Khoa và độ tin cậy của phép đo
 
+**Cập nhật 28/12.** Xem [kiểm tra kiến trúc và thử nghiệm truy hồi theo tiêu đề](structured-retrieval.md) cho mốc K3 `0c1ac53`. Các giả định ngày 24/12 bên dưới được giữ làm lịch sử.
+
 Viết 24/12 từ việc đọc mã nguồn và chạy offline. **Chưa mục nào được xác nhận trên backend thật.**
 
 ## 1. Giao diện cần chốt với Khoa
