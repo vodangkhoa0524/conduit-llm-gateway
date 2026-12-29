@@ -1,0 +1,9 @@
+PASS     429 lỗi ở embedding  nhà cung cấp nhận {'embedding': 1} -> error: HTTP 200: The knowledge base is temporarily unavailable. Please try again.
+PASS     429 lỗi ở chat       nhà cung cấp nhận {'embedding': 1, 'chat': 1} -> error: HTTP 200: Chat provider error: Proxy returned 429 TOO_MANY_REQUESTS: {"error":{"
+PASS     429 lỗi ở suggestion nhà cung cấp nhận {'embedding': 1, 'chat': 1, 'suggestion': 1} -> INSUFFICIENT_EVIDENCE
+PASS     500 lỗi ở embedding  nhà cung cấp nhận {'embedding': 1} -> error: HTTP 200: The knowledge base is temporarily unavailable. Please try again.
+PASS     500 lỗi ở chat       nhà cung cấp nhận {'embedding': 1, 'chat': 1} -> error: HTTP 200: Chat provider error: Proxy returned 500 INTERNAL_SERVER_ERROR: {"error
+PASS     500 lỗi ở suggestion nhà cung cấp nhận {'embedding': 1, 'chat': 1, 'suggestion': 1} -> INSUFFICIENT_EVIDENCE
+PASS timeout lỗi ở embedding  nhà cung cấp nhận {'embedding': 1} -> error: HTTP 200: The knowledge base is temporarily unavailable. Please try again.
+PASS timeout lỗi ở chat       nhà cung cấp nhận {'embedding': 1, 'chat': 1} -> error: HTTP 200: Chat provider error: Failed to call proxy (timed out after 45s or netw
+PASS timeout lỗi ở suggestion nhà cung cấp nhận {'embedding': 1, 'chat': 1, 'suggestion': 1} -> INSUFFICIENT_EVIDENCE

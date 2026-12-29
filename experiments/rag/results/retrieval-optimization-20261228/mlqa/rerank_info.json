@@ -1,0 +1,26 @@
+{
+ "mminilm": {
+  "model": "mminilm",
+  "file": "model.onnx",
+  "dataset": "mlqa",
+  "questions": 400,
+  "pairs_per_question": 50,
+  "provider": "DmlExecutionProvider",
+  "p50_ms": 340,
+  "p95_ms": 576,
+  "seconds": 150.8,
+  "peak_ram_mb": 1283
+ },
+ "bge-m3": {
+  "model": "bge-m3",
+  "file": "model.onnx",
+  "dataset": "mlqa",
+  "questions": 400,
+  "pairs_per_question": 50,
+  "provider": "DmlExecutionProvider",
+  "p50_ms": 678,
+  "p95_ms": 784,
+  "seconds": 274.0,
+  "peak_ram_mb": 2076
+ }
+}

@@ -1,0 +1,61 @@
+{
+ "docs": 243,
+ "questions": 450,
+ "routing": {
+  "matched": 33,
+  "correct": 27,
+  "wrong_answerable": [
+   "65da588ed253fe81af5fcec50743647ac6d3912a",
+   "929c9d1b18db5c6a4dc046a2a14d918801b57321",
+   "959245acd48de04772a4b1da84bc38acf24020ef",
+   "b78a15e128f534b7a4af84b3b096d6bacad240cc",
+   "bf244f4b68d9d41bdf9e94df30f55d4aba75775d",
+   "f964fc159ab6964e3c9f3ecc0d95bc6fadb157ab"
+  ]
+ },
+ "missing_question_vectors": {
+  "full": 0,
+  "bare": 33
+ },
+ "missing_cells": [
+  "bare/all",
+  "bare/doc"
+ ],
+ "offline_questions": 450,
+ "routing_strict": {
+  "matched": 0,
+  "correct": 0
+ },
+ "k3_parity": {
+  "R1": {
+   "n": 400,
+   "same": 398,
+   "offline": 0.6875,
+   "k3": 0.6825
+  },
+  "R2": {
+   "n": 400,
+   "same": 399,
+   "offline": 0.8,
+   "k3": 0.8025
+  },
+  "R3": {
+   "n": 400,
+   "same": 400,
+   "offline": 0.655,
+   "k3": 0.655
+  },
+  "R4": {
+   "n": 400,
+   "same": 400,
+   "offline": 0.805,
+   "k3": 0.805
+  }
+ },
+ "code_version": "820787b16e05d46c547ead9ed61c62fa599d9aba3f39c612078f4d9ed70b9330",
+ "k3_version": "1960dd711e0b271c8dcb19d192d3752bc2692c3ee4c5bf43a29c26ecd60301cc",
+ "seed": 42,
+ "api_calls": 0,
+ "usd": 0,
+ "search": "K3-*: backend HNSW ef_search=400; các ô khác: cosine chính xác"
+}

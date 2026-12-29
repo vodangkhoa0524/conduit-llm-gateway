@@ -1,0 +1,4 @@
+dataset,config,n,answerable,candidate_recall@5,candidate_recall@10,candidate_recall@20,candidate_recall@50,candidate_recall@100,evidence_hit@5,evidence_hit@10,evidence_hit@20,evidence_hit@50,evidence_hit@100,doc_hit@1,doc_hit@5,mrr,context_recall,context_precision,evidence_coverage,utilization,gated_answerable,gated_unanswerable,gate_rejected_evidence
+mlqa,R0,400,400,0.51,0.61,0.6825,0.755,0.8075,0.52,0.6175,0.6875,0.7575,0.8075,0.52,0.655,0.4055,0.5125,0.1039,0.5142,0.9533,2,0,1
+mlqa,R1,400,400,0.6025,0.67,0.7325,0.8025,0.8325,0.6025,0.67,0.7325,0.8025,0.8325,0.6,0.7375,0.4869,0.695,0.0533,0.695,0.9596,1,0,1
+mlqa,R2,400,400,0.72,0.7925,0.84,0.8925,0.91,0.72,0.7925,0.84,0.8925,0.91,0.6825,0.8375,0.5941,0.8075,0.0636,0.8075,0.9599,1,0,1

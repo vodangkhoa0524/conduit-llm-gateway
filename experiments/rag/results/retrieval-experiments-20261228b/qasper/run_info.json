@@ -1,0 +1,49 @@
+{
+ "config": "R1",
+ "docs": 375,
+ "docs_without_vectors": 0,
+ "scope": {
+  "khong_khop_ten_chay_nhu_E0": 0,
+  "khop_ten": 479,
+  "khop_dung_tai_lieu": 479
+ },
+ "api_calls": 0,
+ "policies": {
+  "E3": {
+   "context_recall": 0.6845,
+   "context_precision": 0.1031,
+   "evidence_coverage": 0.6588,
+   "n_chunks": 14.6138,
+   "chars": 4802.6305,
+   "gated_answerable": 15,
+   "gated_unanswerable": 8
+  },
+  "E1a": {
+   "context_recall": 0.7072,
+   "context_precision": 0.1073,
+   "evidence_coverage": 0.6867,
+   "n_chunks": 14.8831,
+   "chars": 4813.4259,
+   "gated_answerable": 15,
+   "gated_unanswerable": 8
+  },
+  "E1b": {
+   "context_recall": 0.7154,
+   "context_precision": 0.1108,
+   "evidence_coverage": 0.7026,
+   "n_chunks": 15.1524,
+   "chars": 4808.2965,
+   "gated_answerable": 15,
+   "gated_unanswerable": 8
+  },
+  "E5": {
+   "context_recall": 0.6856,
+   "context_precision": 0.0883,
+   "evidence_coverage": 0.6643,
+   "n_chunks": 17.3299,
+   "chars": 4977.6952,
+   "gated_answerable": 15,
+   "gated_unanswerable": 8
+  }
+ }
+}

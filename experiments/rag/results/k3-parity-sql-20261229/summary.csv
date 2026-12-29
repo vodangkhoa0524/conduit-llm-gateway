@@ -1,0 +1,16 @@
+dataset,config,against,n,same,recall,reference,recall_differs,max_chunks_seen
+qasper,R0,K3 cache,479,471,0.2361,0.2361,0,6
+qasper,R1,K3 cache,479,428,0.2841,0.2841,0,20
+qasper,R3,K3 cache,479,413,0.5173,0.5161,1,20
+qasper,R4,K3 cache,479,424,0.4522,0.4522,0,20
+qasper,R3S,offline exact cosine,479,479,0.7066,0.7066,0,20
+qasper,R3SL,offline exact cosine,479,479,0.8542,0.8542,0,40
+conditionalqa,R1,K3 cache,285,240,0.8466,0.8466,0,20
+conditionalqa,R3,K3 cache,285,255,0.926,0.926,0,19
+conditionalqa,R4,K3 cache,285,263,0.8809,0.8809,0,19
+conditionalqa,R3L,offline exact cosine,285,285,0.974,0.974,0,37
+mlqa,R1,K3 cache,450,290,0.6875,0.6825,2,19
+mlqa,R2,K3 cache,450,349,0.8,0.8025,1,17
+mlqa,R3,K3 cache,450,301,0.655,0.655,0,19
+mlqa,R4,K3 cache,450,337,0.805,0.805,0,17
+mlqa,R4L,offline exact cosine,450,450,0.8625,0.8625,0,32

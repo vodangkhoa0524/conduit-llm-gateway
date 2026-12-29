@@ -1,0 +1,30 @@
+{
+ "by_kind": {
+  "embedding": {
+   "requests": 92,
+   "failures": 0,
+   "no_usage": 0,
+   "prompt_tokens": 3074,
+   "completion_tokens": 0,
+   "usd": 6.147999999999999e-05
+  },
+  "chat": {
+   "requests": 45,
+   "failures": 0,
+   "no_usage": 0,
+   "prompt_tokens": 209643,
+   "completion_tokens": 675,
+   "usd": 0.031851449999999996
+  },
+  "suggestion": {
+   "requests": 1,
+   "failures": 1,
+   "no_usage": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "usd": 0.0
+  }
+ },
+ "total_requests": 138,
+ "total_usd": 0.03191293
+}

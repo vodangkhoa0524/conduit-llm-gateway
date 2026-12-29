@@ -1,0 +1,27 @@
+{
+ "docs": 375,
+ "questions": 479,
+ "routing": {
+  "matched": 479,
+  "correct": 479,
+  "wrong_answerable": []
+ },
+ "missing_question_vectors": {
+  "full": 479,
+  "bare": 0
+ },
+ "missing_cells": [
+  "full/all",
+  "full/doc"
+ ],
+ "routing_strict": {
+  "matched": 407,
+  "correct": 407
+ },
+ "code_version": "7ff50b52eb678730eb5c8a562964a6339a61beaceffb2fb424859938cd625a1e",
+ "k3_version": "1960dd711e0b271c8dcb19d192d3752bc2692c3ee4c5bf43a29c26ecd60301cc",
+ "seed": 42,
+ "api_calls": 0,
+ "usd": 0,
+ "search": "K3-*: backend HNSW ef_search=400; các ô khác: cosine chính xác"
+}

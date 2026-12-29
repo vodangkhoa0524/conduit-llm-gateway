@@ -1,0 +1,4 @@
+dataset,config,n,answerable,candidate_recall@5,candidate_recall@10,candidate_recall@20,evidence_hit@5,evidence_hit@10,evidence_hit@20,doc_hit@1,doc_hit@5,mrr,context_recall,context_precision,evidence_coverage,post_recall,recall_0,gated_answerable,unanswerable,gated_unanswerable,gate_rejected_evidence,utilization
+conditionalqa,K3-R1,285,271,0.6849,0.7865,0.8466,0.845,0.9004,0.9336,0.845,0.9668,0.6693,0.8466,0.1179,0.8466,0.8466,18,0,14,0,0,0.9654
+conditionalqa,K3-R3,285,271,0.7622,0.8794,0.926,0.9041,0.9557,0.9705,0.9041,0.9705,0.7272,0.926,0.1269,0.926,0.926,8,0,14,0,0,0.9653
+conditionalqa,K3-R4,285,271,0.6813,0.8152,0.8809,0.8413,0.9262,0.952,0.9188,0.9779,0.6923,0.8809,0.1271,0.8809,0.8809,13,0,14,0,0,0.9629

@@ -1,0 +1,3 @@
+dataset,test,a,b,phase,mean_a,mean_b,n,diff,ci_low,ci_high,p,better,worse
+mlqa,X2,any-title/R4,offline-R4,pre,0.7875,0.805,400,-0.0175,-0.0325,-0.005,0.0173982601739826,1,8
+mlqa,X2,any-title/R4,offline-R4,post,0.785,0.8025,400,-0.0175,-0.0325,-0.005,0.0173982601739826,1,8

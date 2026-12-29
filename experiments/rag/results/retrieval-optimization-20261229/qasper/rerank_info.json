@@ -1,0 +1,30 @@
+{
+ "mminilm": [
+  {
+   "model": "mminilm",
+   "file": "model.onnx",
+   "dataset": "qasper",
+   "questions": 479,
+   "pairs_per_question": 50,
+   "provider": "DmlExecutionProvider",
+   "p50_ms": 348,
+   "p95_ms": 474,
+   "seconds": 168.8,
+   "peak_ram_mb": 1297
+  }
+ ],
+ "bge-m3": [
+  {
+   "model": "bge-m3",
+   "file": "model.onnx",
+   "dataset": "qasper",
+   "questions": 479,
+   "pairs_per_question": 50,
+   "provider": "DmlExecutionProvider",
+   "p50_ms": 696,
+   "p95_ms": 902,
+   "seconds": 332.1,
+   "peak_ram_mb": 2076
+  }
+ ]
+}

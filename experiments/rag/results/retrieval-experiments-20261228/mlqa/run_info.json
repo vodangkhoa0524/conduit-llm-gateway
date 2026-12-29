@@ -1,0 +1,48 @@
+{
+ "config": "R2",
+ "docs": 219,
+ "docs_without_vectors": 24,
+ "scope": {
+  "bo_qua_thieu_vector_hoac_khong_khop_ten": 50,
+  "bo_qua_co_dap_an": 0
+ },
+ "api_calls": 0,
+ "policies": {
+  "E0": {
+   "context_recall": 0.8075,
+   "context_precision": 0.0636,
+   "evidence_coverage": 0.8075,
+   "n_chunks": 12.8275,
+   "chars": 4799.5975,
+   "gated_answerable": 1,
+   "gated_unanswerable": 0
+  },
+  "E1a": {
+   "context_recall": 0.8125,
+   "context_precision": 0.0626,
+   "evidence_coverage": 0.8125,
+   "n_chunks": 13.025,
+   "chars": 4790.3675,
+   "gated_answerable": 1,
+   "gated_unanswerable": 0
+  },
+  "E1b": {
+   "context_recall": 0.7775,
+   "context_precision": 0.0593,
+   "evidence_coverage": 0.7775,
+   "n_chunks": 13.145,
+   "chars": 4812.4225,
+   "gated_answerable": 1,
+   "gated_unanswerable": 0
+  },
+  "E5": {
+   "context_recall": 0.81,
+   "context_precision": 0.0585,
+   "evidence_coverage": 0.81,
+   "n_chunks": 14.01,
+   "chars": 4965.0325,
+   "gated_answerable": 1,
+   "gated_unanswerable": 0
+  }
+ }
+}

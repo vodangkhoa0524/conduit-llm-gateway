@@ -1,0 +1,50 @@
+{
+ "config": "R1",
+ "docs": 315,
+ "docs_without_vectors": 60,
+ "scope": {
+  "khop_ten": 469,
+  "khop_dung_tai_lieu": 469,
+  "bo_qua_thieu_vector_hoac_khong_khop_ten": 10,
+  "bo_qua_co_dap_an": 8
+ },
+ "api_calls": 0,
+ "policies": {
+  "E3": {
+   "context_recall": 0.6849,
+   "context_precision": 0.1021,
+   "evidence_coverage": 0.6594,
+   "n_chunks": 14.6247,
+   "chars": 4802.5245,
+   "gated_answerable": 15,
+   "gated_unanswerable": 8
+  },
+  "E1a": {
+   "context_recall": 0.7105,
+   "context_precision": 0.1069,
+   "evidence_coverage": 0.6887,
+   "n_chunks": 14.8934,
+   "chars": 4814.6375,
+   "gated_answerable": 15,
+   "gated_unanswerable": 8
+  },
+  "E1b": {
+   "context_recall": 0.7188,
+   "context_precision": 0.1106,
+   "evidence_coverage": 0.7052,
+   "n_chunks": 15.1578,
+   "chars": 4806.8913,
+   "gated_answerable": 15,
+   "gated_unanswerable": 8
+  },
+  "E5": {
+   "context_recall": 0.686,
+   "context_precision": 0.0876,
+   "evidence_coverage": 0.6658,
+   "n_chunks": 17.3348,
+   "chars": 4977.5288,
+   "gated_answerable": 15,
+   "gated_unanswerable": 8
+  }
+ }
+}

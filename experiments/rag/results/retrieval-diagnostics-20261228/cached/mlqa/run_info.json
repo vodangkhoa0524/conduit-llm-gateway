@@ -1,0 +1,58 @@
+{
+ "args": {
+  "mode": "run",
+  "datasets": [
+   "mlqa"
+  ],
+  "configs": [
+   "R0",
+   "R1",
+   "R2"
+  ],
+  "cached_corpus": true,
+  "question_mode": null,
+  "oracle_doc": false,
+  "extra_cache": [],
+  "out": "results/retrieval-diagnostics-20261228/cached"
+ },
+ "index": {
+  "questions_without_vectors": 50,
+  "r0": {
+   "chunks": 2003,
+   "docs": 219,
+   "docs_without_vectors": 24
+  },
+  "plain": {
+   "chunks": 5157,
+   "docs": 219,
+   "docs_without_vectors": 24
+  }
+ },
+ "k3_check": {
+  "R0": {
+   "n": 400,
+   "offline": 0.5125,
+   "k3": 0.51,
+   "same_question_share": 0.9925
+  },
+  "R1": {
+   "n": 400,
+   "offline": 0.695,
+   "k3": 0.6825,
+   "same_question_share": 0.9875
+  },
+  "R2": {
+   "n": 400,
+   "offline": 0.8075,
+   "k3": 0.8025,
+   "same_question_share": 0.99
+  }
+ },
+ "code_version": "8eef24365a66b72e0901469eda5026b4b0c5aca2b82846b65ad76a35b38b9047",
+ "questions_sha256": "64ffd82f25c6c36cfc594ebec750db2173c5c229685ce0c306269bbcac1602ee",
+ "search": "exact cosine",
+ "budget": 5000,
+ "max_chunks": 20,
+ "gate": 0.67,
+ "api_calls": 0
+}

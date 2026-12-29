@@ -1,0 +1,48 @@
+{
+ "docs": 219,
+ "questions": 285,
+ "routing": {
+  "matched": 23,
+  "correct": 23,
+  "wrong_answerable": []
+ },
+ "missing_question_vectors": {
+  "full": 0,
+  "bare": 23
+ },
+ "missing_cells": [
+  "bare/all",
+  "bare/doc"
+ ],
+ "offline_questions": 285,
+ "routing_strict": {
+  "matched": 0,
+  "correct": 0
+ },
+ "k3_parity": {
+  "R1": {
+   "n": 271,
+   "same": 271,
+   "offline": 0.8466,
+   "k3": 0.8466
+  },
+  "R3": {
+   "n": 271,
+   "same": 271,
+   "offline": 0.926,
+   "k3": 0.926
+  },
+  "R4": {
+   "n": 271,
+   "same": 271,
+   "offline": 0.8809,
+   "k3": 0.8809
+  }
+ },
+ "code_version": "820787b16e05d46c547ead9ed61c62fa599d9aba3f39c612078f4d9ed70b9330",
+ "k3_version": "1960dd711e0b271c8dcb19d192d3752bc2692c3ee4c5bf43a29c26ecd60301cc",
+ "seed": 42,
+ "api_calls": 0,
+ "usd": 0,
+ "search": "K3-*: backend HNSW ef_search=400; các ô khác: cosine chính xác"
+}

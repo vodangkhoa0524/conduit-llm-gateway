@@ -1,0 +1,4 @@
+dataset,config,n,answerable,candidate_recall@5,candidate_recall@10,candidate_recall@20,candidate_recall@50,candidate_recall@100,evidence_hit@5,evidence_hit@10,evidence_hit@20,evidence_hit@50,evidence_hit@100,doc_hit@1,doc_hit@5,mrr,context_recall,context_precision,evidence_coverage,oracle@20,oracle@50,oracle@100,post_recall,recall_0,gated_answerable,unanswerable,gated_unanswerable,gate_rejected_evidence,utilization
+mlqa,rerank-base,400,400,0.7125,0.7775,0.8475,0.8975,0.915,0.7125,0.7775,0.8475,0.8975,0.915,0.6675,0.795,0.5735,0.805,0.0632,0.805,0.8475,0.8975,0.915,0.8025,78,1,0,0,1,0.9601
+mlqa,rerank-mminilm,400,400,0.84,0.8525,0.885,0.8975,0.915,0.84,0.8525,0.885,0.8975,0.915,0.7825,0.89,0.7387,0.8675,0.0673,0.8675,,,,0.865,53,2,0,0,1,0.9583
+mlqa,rerank-bge-m3,400,400,0.8575,0.885,0.8925,0.8975,0.915,0.8575,0.885,0.8925,0.8975,0.915,0.8325,0.905,0.7897,0.89,0.0722,0.89,,,,0.88,44,4,0,0,4,0.9595

@@ -1,0 +1,40 @@
+{
+ "docs": 243,
+ "questions": 450,
+ "routing": {
+  "matched": 33,
+  "correct": 27,
+  "wrong_answerable": [
+   "65da588ed253fe81af5fcec50743647ac6d3912a",
+   "929c9d1b18db5c6a4dc046a2a14d918801b57321",
+   "959245acd48de04772a4b1da84bc38acf24020ef",
+   "b78a15e128f534b7a4af84b3b096d6bacad240cc",
+   "bf244f4b68d9d41bdf9e94df30f55d4aba75775d",
+   "f964fc159ab6964e3c9f3ecc0d95bc6fadb157ab"
+  ]
+ },
+ "missing_question_vectors": {
+  "full": 50,
+  "bare": 83
+ },
+ "missing_cells": [
+  "full/all",
+  "full/doc",
+  "bare/all",
+  "bare/doc"
+ ],
+ "offline_subset": {
+  "questions": 400,
+  "note": "R2/R4 offline, câu âm lấy từ K3"
+ },
+ "routing_strict": {
+  "matched": 0,
+  "correct": 0
+ },
+ "code_version": "7ff50b52eb678730eb5c8a562964a6339a61beaceffb2fb424859938cd625a1e",
+ "k3_version": "1960dd711e0b271c8dcb19d192d3752bc2692c3ee4c5bf43a29c26ecd60301cc",
+ "seed": 42,
+ "api_calls": 0,
+ "usd": 0,
+ "search": "K3-*: backend HNSW ef_search=400; các ô khác: cosine chính xác"
+}
