@@ -512,3 +512,27 @@ Số latency K3/H3 đo trước 29/12 bị ảnh hưởng bởi lỗi này, khô
 | Quy tắc chọn R5 | Thống nhất giữa `tasks.md` và `dev-e2e-dang-ky.md` (mục 7b), sửa trước khi có câu trả lời thật |
 | Bằng chứng mock | 9/9 ca tiêm lỗi và 45/45 lượt (92 embedding = 45 lượt chat + 47 retrieval-test; 45 chat): `experiments/rag/results/dev-e2e-mock-20261229/` |
 
+### Smoke test thật (29/12, Hùng duyệt tối đa 45 lượt, trần 0,10 USD)
+
+`experiments/rag/results/dev-e2e-smoke-20261229/`. gpt-4o-mini qua `litellm-eval-once.yaml`. 45 lượt chat, 153 yêu cầu (92 embedding gồm 47 retrieval-test, 45 chat, 16 gợi ý), 0 lỗi, 0 retry, **0,02835 USD** (chat 0,02731, gợi ý 0,00098, embedding 0,00006). Mỗi bộ chỉ 4 câu có đáp án và 1 câu âm: **không đủ để so cấu hình**.
+
+| Bộ, cấu hình | Context Recall | Precision | Answer Recall | F1 | False Refusal | Negative Rejection | USD/câu | p95 (s) |
+|---|---|---|---|---|---|---|---|---|
+| Qasper R1 | 0,00 | 0,000 | 0,10 | 0,05 | 2/4 | 1/1 | 0,000395 | 5,2 |
+| Qasper R3S | 0,75 | 0,092 | 0,60 | 0,19 | 1/4 | 1/1 | 0,000358 | 4,3 |
+| Qasper R3SL (10k/40) | 1,00 | 0,054 | 0,60 | 0,20 | 1/4 | 1/1 | 0,000621 | 4,3 |
+| ConditionalQA R1 | 1,00 | 0,110 | 0,75 | 0,11 | 0/4 | 0/1 | 0,000462 | 3,7 |
+| ConditionalQA R3 | 1,00 | 0,113 | 0,75 | 0,11 | 0/4 | 0/1 | 0,000457 | 3,2 |
+| ConditionalQA R3L (10k/40) | 1,00 | 0,053 | 0,75 | 0,11 | 0/4 | 0/1 | 0,000808 | 3,5 |
+| MLQA R1 | 0,25 | 0,017 | 0,25 | 0,05 | 2/4 | 1/1 | 0,000611 | 4,4 |
+| MLQA R4 | 0,75 | 0,062 | 0,05 | 0,02 | 3/4 | 0/1 | 0,000608 | 4,4 |
+| MLQA R4L (10k/40) | 0,75 | 0,030 | 0,08 | 0,05 | 3/4 | 0/1 | 0,001143 | 6,1 |
+
+10k/40 so với 5k/20: chỉ Qasper tăng Context Recall (thêm đúng 1 câu), không câu nào đổi từ sai thành đúng; precision giảm khoảng một nửa, chi phí mỗi câu tăng 73-88%.
+
+Claude đã đọc các câu sai (không mù, **không thay chấm mù**). Ghi chú theo từng câu và từng cấu hình không đưa vào repo để người chấm không bị lộ cấu hình. Ở mức chung: có cả câu thiếu bằng chứng lẫn câu đủ bằng chứng mà vẫn từ chối hoặc thiếu ý; có câu nhãn mơ hồ cần người chấm; có lần từ chối bằng tiếng Việt cho câu hỏi tiếng Anh. Có 2 lượt `sources_mismatch` ở ConditionalQA.
+
+15 câu smoke nằm trong 60 câu: đã đọc câu trả lời theo cấu hình thì phần chấm của 15 câu này không còn mù.
+
+**Dự toán 495 lượt còn lại:** trung bình thực đo 0,00063 USD/lượt, khoảng 0,31 USD (tổng cả 540 khoảng 0,34). Sổ giữ chỗ dư hơn thực tế (0,0446 cho 45 lượt), nên đề xuất trần cộng dồn 0,60 USD, `--max-calls 540`. Tái sử dụng 45 lượt cần giữ nguyên mã truy hồi, DB `k3parity` (container `conduit-evaltmp-pg`) và `cache/dev-e2e-real-20261229.sqlite`. Chưa được duyệt.
+

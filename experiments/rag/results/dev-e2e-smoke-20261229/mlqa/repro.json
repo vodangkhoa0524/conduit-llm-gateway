@@ -1,0 +1,207 @@
+{
+ "qids": [
+  "06e8b1cf0592c3244fc0b76f04a1a655fc7ec02d",
+  "07466b68d0f3cd0d45795ed27efd96ff9804f510",
+  "19101fb21b04ed3e3cd05176c447cd2bd494fd1f",
+  "8aac73e9cf75af21e0d476d204110d0d37493f72",
+  "ca255cac7bf170b37049364c9dabf3202dcf3c52"
+ ],
+ "configs": {
+  "R1": {
+   "effective_config": {
+    "kb_type": "vector",
+    "chunking": {
+     "method": "structure",
+     "params": {
+      "chunk_size": 500,
+      "overlap": 0,
+      "min_size": 200
+     }
+    },
+    "top_k": 5,
+    "pipeline": [
+     {
+      "step": "detect_language",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "rewrite_query",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "recall_memory",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "retrieve",
+      "enabled": true,
+      "params": {
+       "context_chars": 5000
+      }
+     },
+     {
+      "step": "filter_relevance",
+      "enabled": true,
+      "params": {
+       "max_distance": 0.67,
+       "gate_only": true
+      }
+     },
+     {
+      "step": "build_context",
+      "enabled": true,
+      "params": {}
+     },
+     {
+      "step": "web_search",
+      "enabled": true,
+      "params": {}
+     },
+     {
+      "step": "call_llm",
+      "enabled": true,
+      "params": {}
+     }
+    ]
+   },
+   "kb_fingerprint": "eb492cf2af62bf93810fe996563bcae468d94e6bed1cf31459616ab380728574"
+  },
+  "R4": {
+   "effective_config": {
+    "kb_type": "vector",
+    "chunking": {
+     "method": "structure",
+     "params": {
+      "chunk_size": 500,
+      "overlap": 0,
+      "min_size": 200,
+      "metadata_prefix": true
+     }
+    },
+    "top_k": 5,
+    "pipeline": [
+     {
+      "step": "detect_language",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "rewrite_query",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "recall_memory",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "retrieve",
+      "enabled": true,
+      "params": {
+       "context_chars": 5000,
+       "bm25": true,
+       "bm25_metadata": true
+      }
+     },
+     {
+      "step": "filter_relevance",
+      "enabled": true,
+      "params": {
+       "max_distance": 0.67,
+       "gate_only": true
+      }
+     },
+     {
+      "step": "build_context",
+      "enabled": true,
+      "params": {}
+     },
+     {
+      "step": "web_search",
+      "enabled": true,
+      "params": {}
+     },
+     {
+      "step": "call_llm",
+      "enabled": true,
+      "params": {}
+     }
+    ]
+   },
+   "kb_fingerprint": "b2a93761ec1f44dac8a1855eb9f607f6c40ecbb4d8c062ade8e397de2a5ba3f3"
+  },
+  "R4L": {
+   "effective_config": {
+    "kb_type": "vector",
+    "chunking": {
+     "method": "structure",
+     "params": {
+      "chunk_size": 500,
+      "overlap": 0,
+      "min_size": 200,
+      "metadata_prefix": true
+     }
+    },
+    "top_k": 5,
+    "pipeline": [
+     {
+      "step": "detect_language",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "rewrite_query",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "recall_memory",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "retrieve",
+      "enabled": true,
+      "params": {
+       "context_chars": 10000,
+       "max_chunks": 40,
+       "bm25": true,
+       "bm25_metadata": true
+      }
+     },
+     {
+      "step": "filter_relevance",
+      "enabled": true,
+      "params": {
+       "max_distance": 0.67,
+       "gate_only": true
+      }
+     },
+     {
+      "step": "build_context",
+      "enabled": true,
+      "params": {}
+     },
+     {
+      "step": "web_search",
+      "enabled": true,
+      "params": {}
+     },
+     {
+      "step": "call_llm",
+      "enabled": true,
+      "params": {}
+     }
+    ]
+   },
+   "kb_fingerprint": "b2a93761ec1f44dac8a1855eb9f607f6c40ecbb4d8c062ade8e397de2a5ba3f3"
+  }
+ },
+ "model_used": [
+  "gpt-4o-mini"
+ ]
+}

@@ -1,0 +1,4 @@
+dataset,config,n,errors,n_answerable,n_unanswerable,ctx_recall,ctx_recall_n,ctx_precision,ctx_precision_n,pre_recall,pre_recall_n,pre_right_doc,pre_right_doc_n,f1,f1_n,em,em_n,answer_recall,answer_recall_n,gold_in_answer,gold_in_answer_n,false_refusal,negative_rejection,partial_rate,cost_usd_per_q,p95_seconds,context_unverified,sources_mismatch,unlocated_chunks
+qasper,R1,5,0,4,1,0.0,4,0.0,4,0.0,4,1.0,4,0.052075,4,0.0,4,0.1,4,0.0,4,0.5,1.0,0.2,0.000395,5.242,0,0,0
+qasper,R3S,5,0,4,1,0.75,4,0.091675,4,0.75,4,1.0,4,0.188625,4,0.0,4,0.6,4,0.0,4,0.25,1.0,0.0,0.000358,4.34,0,0,0
+qasper,R3SL,5,0,4,1,1.0,4,0.0535,4,1.0,4,1.0,4,0.1994,4,0.0,4,0.6,4,0.0,4,0.25,1.0,0.0,0.000621,4.254,0,0,0

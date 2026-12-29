@@ -1,0 +1,7 @@
+dataset,config,answerable,n,status_refused,status_refused_n,content_refused,content_refused_n,status_content_mismatch,status_content_mismatch_n,gold_document_hit_at_1,gold_document_hit_at_1_n,gold_document_hit_at_5,gold_document_hit_at_5_n,gold_doc_share,gold_doc_share_n,retrieval_failure,retrieval_failure_n,generation_failure,generation_failure_n,suspected_unsupported_answer,suspected_unsupported_answer_n,evidence_found,evidence_rank_median,sources_unverified
+conditionalqa,R1,1,4,0.0,4,0.0,4,0.0,4,1.0,4,1.0,4,0.6725,4,0.0,4,0.0,4,0.0,4,4,1,0
+conditionalqa,R1,0,1,0.0,1,0.0,1,0.0,1,1.0,1,1.0,1,0.6667,1,,0,,0,1.0,1,0,,0
+conditionalqa,R3,1,4,0.0,4,0.0,4,0.0,4,1.0,4,1.0,4,0.85,4,0.0,4,0.0,4,0.0,4,4,1,0
+conditionalqa,R3,0,1,0.0,1,0.0,1,0.0,1,1.0,1,1.0,1,1.0,1,,0,,0,1.0,1,0,,0
+conditionalqa,R3L,1,4,0.0,4,0.0,4,0.0,4,1.0,4,1.0,4,0.6386,4,0.0,4,0.0,4,0.0,4,4,1,0
+conditionalqa,R3L,0,1,0.0,1,0.0,1,0.0,1,1.0,1,1.0,1,0.75,1,,0,,0,1.0,1,0,,0

@@ -1,0 +1,203 @@
+{
+ "qids": [
+  "dev-139",
+  "dev-141",
+  "dev-252",
+  "dev-276",
+  "dev-31"
+ ],
+ "configs": {
+  "R1": {
+   "effective_config": {
+    "kb_type": "vector",
+    "chunking": {
+     "method": "structure",
+     "params": {
+      "chunk_size": 500,
+      "overlap": 0,
+      "min_size": 200
+     }
+    },
+    "top_k": 5,
+    "pipeline": [
+     {
+      "step": "detect_language",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "rewrite_query",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "recall_memory",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "retrieve",
+      "enabled": true,
+      "params": {
+       "context_chars": 5000
+      }
+     },
+     {
+      "step": "filter_relevance",
+      "enabled": true,
+      "params": {
+       "max_distance": 0.67,
+       "gate_only": true
+      }
+     },
+     {
+      "step": "build_context",
+      "enabled": true,
+      "params": {}
+     },
+     {
+      "step": "web_search",
+      "enabled": true,
+      "params": {}
+     },
+     {
+      "step": "call_llm",
+      "enabled": true,
+      "params": {}
+     }
+    ]
+   },
+   "kb_fingerprint": "a5618f0bee70af5b9c9799007fbdc29c6f446a3017414d4733d196b68bdd83e5"
+  },
+  "R3": {
+   "effective_config": {
+    "kb_type": "vector",
+    "chunking": {
+     "method": "structure",
+     "params": {
+      "chunk_size": 500,
+      "overlap": 0,
+      "min_size": 200,
+      "metadata_prefix": true
+     }
+    },
+    "top_k": 5,
+    "pipeline": [
+     {
+      "step": "detect_language",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "rewrite_query",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "recall_memory",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "retrieve",
+      "enabled": true,
+      "params": {
+       "context_chars": 5000
+      }
+     },
+     {
+      "step": "filter_relevance",
+      "enabled": true,
+      "params": {
+       "max_distance": 0.67,
+       "gate_only": true
+      }
+     },
+     {
+      "step": "build_context",
+      "enabled": true,
+      "params": {}
+     },
+     {
+      "step": "web_search",
+      "enabled": true,
+      "params": {}
+     },
+     {
+      "step": "call_llm",
+      "enabled": true,
+      "params": {}
+     }
+    ]
+   },
+   "kb_fingerprint": "cd8d24e7c82c704c7f180588e1daa009ff21b95fb2066ef6da6c6181b1c05923"
+  },
+  "R3L": {
+   "effective_config": {
+    "kb_type": "vector",
+    "chunking": {
+     "method": "structure",
+     "params": {
+      "chunk_size": 500,
+      "overlap": 0,
+      "min_size": 200,
+      "metadata_prefix": true
+     }
+    },
+    "top_k": 5,
+    "pipeline": [
+     {
+      "step": "detect_language",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "rewrite_query",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "recall_memory",
+      "enabled": false,
+      "params": {}
+     },
+     {
+      "step": "retrieve",
+      "enabled": true,
+      "params": {
+       "context_chars": 10000,
+       "max_chunks": 40
+      }
+     },
+     {
+      "step": "filter_relevance",
+      "enabled": true,
+      "params": {
+       "max_distance": 0.67,
+       "gate_only": true
+      }
+     },
+     {
+      "step": "build_context",
+      "enabled": true,
+      "params": {}
+     },
+     {
+      "step": "web_search",
+      "enabled": true,
+      "params": {}
+     },
+     {
+      "step": "call_llm",
+      "enabled": true,
+      "params": {}
+     }
+    ]
+   },
+   "kb_fingerprint": "cd8d24e7c82c704c7f180588e1daa009ff21b95fb2066ef6da6c6181b1c05923"
+  }
+ },
+ "model_used": [
+  "gpt-4o-mini"
+ ]
+}

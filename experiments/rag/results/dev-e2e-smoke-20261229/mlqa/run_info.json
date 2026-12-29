@@ -1,0 +1,20 @@
+{
+ "mode": "real",
+ "timestamp": "20261229-150133",
+ "datasets": [
+  "mlqa"
+ ],
+ "configs": [
+  "R1",
+  "R4",
+  "R4L"
+ ],
+ "code_version": "a36969526e260a90989dfa68c437cf9e0c4302bdfb5285b6a748a131cc4d951e",
+ "chat_calls": 45,
+ "usd_estimate": 0.0446,
+ "retrieval_tests": 47,
+ "provider": "openai",
+ "stopped": null,
+ "sample_sha256": "c802c7d70d93adfcdc501e8f8967537ef0f27dd40c5b0e1b0174d538f509586e",
+ "sample_set": "smoke"
+}
