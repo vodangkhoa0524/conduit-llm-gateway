@@ -1,5 +1,7 @@
 # Bàn giao RAG cho Khoa · 29/12/2026
 
+> **Cập nhật 03/01/2027.** Hai người đã chốt nhãn DEV. Theo dõi việc mới tại [bảng 03–05/01](../../../task/tasks.md) và [tiêu chí bàn giao trước H3](../2027-01-04/tasks.md). Phần dưới lưu kế hoạch ngày 29/12.
+
 **Khoa phụ trách điều phối RAG từ đây đến H3.** Khoa chọn vấn đề cần giải quyết tiếp theo dựa trên kết quả, đề xuất cách kiểm chứng và chia việc cho hai người. Hùng đang bận, chưa chấm mù. Hùng sẽ nhận từng việc từ Khoa, cùng triển khai và kiểm tra chéo.
 
 **Việc đầu tiên của Khoa là chấm độc lập 108 câu trong `sheet_khoa.csv` do Hùng gửi riêng.** Chưa cần dựng Conduit. Để giữ mù, hãy chốt và gửi lại nhãn trước khi đọc báo cáo, log thực nghiệm hoặc xem cấu hình của từng câu.
